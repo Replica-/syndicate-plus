@@ -416,7 +416,8 @@ static const char k_city_shader[] =
     "        n = float3((g.x - g.y) * 0.7071, (g.x + g.y) * 0.3536, g.z);\n"
     "    }\n"
     "    float3 l = normalize(sun.xyz);\n"
-    "    return lerp(1, saturate(dot(normalize(n), l)) / l.z, bump);\n"
+    /* (a slope towards a low sun at most 1.35 times as bright: dawn's and dusk's grazing light burnt the colours out) */
+    "    return lerp(1, min(saturate(dot(normalize(n), l)) / l.z, 1.35), bump);\n"
     "}\n"
     /* the sun's shadows (HostCityQuad.shade; shadow.x how dark, 0 none): a tile's place in it (game pixels) */
     "float2 at(V i) { return (i.tex - i.rect.xy) / texels(i); }\n"
@@ -511,9 +512,12 @@ static const char k_light_shader[] =
     "    o.uv = i.uv; o.col = i.col;\n"
     "    return o;\n"
     "}\n"
+    /* a light's fall-off: bright at its middle, falling away quickly then slowly (about as a real light's does, with
+     * the distance squared), out to nothing at its edge (no rim) */
     "float4 ps_light(LV i) : SV_Target {\n"
-    "    float f = saturate(1 - dot(i.uv, i.uv));\n"
-    "    return float4(i.col * (f * f * strength), 0);\n"
+    "    float d2 = dot(i.uv, i.uv), edge = saturate(1 - d2);\n"
+    "    float f = edge * edge * (0.6 + 1.0 / (1 + 6 * d2));\n"
+    "    return float4(i.col * (f * strength), 0);\n"
     "}\n"
     "float fh(float2 p) { p = fmod(p, 256); return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }\n"
     "float fn(float2 p) {\n"
@@ -753,8 +757,12 @@ static const char k_light_shader[] =
     "    float4 c = scene.Load(p);\n"
     "    heights.GetDimensions(size.x, size.y);\n"
     /* the shadow takes the sun's part (the ambient) only: a light (a muzzle flash, a lamp) lights a shadow too */
-    "    float3 l = saturate(light.Load(p).rgb - ambient.rgb * min(shade(p.xy, size), 0.5));\n"
-    "    return float4(saturate(c.rgb * clamp(l + emis.Load(p).r, 0, 1.5) + c.rgb * add), c.a);\n" /* strong lights: hotspots */
+    "    float3 b = max(light.Load(p).rgb - ambient.rgb * min(shade(p.xy, size), 0.5), 0);\n"
+    /* a light makes what it falls on brighter than in full daylight too, rolling off (never burnt out): more so the
+     * darker the time of day (by day a lamp hardly shows) */
+    "    float head = 0.3 + 0.5 * saturate(1 - dot(ambient.rgb, 1.0 / 3));\n"
+    "    float3 l = min(b, 1) + head * (1 - exp(-max(b - 1, 0) / head));\n"
+    "    return float4(saturate(c.rgb * clamp(l + emis.Load(p).r, 0, 1.8) + c.rgb * add), c.a);\n" /* strong lights: hotspots */
     "}\n";
 
 typedef struct Consts {
@@ -777,7 +785,7 @@ static const struct {
     {{-0.45f, -0.55f, 0.7f}, 0.6f},
     {{-0.85f, -0.25f, 0.45f}, 0.75f},
     {{0.0f, -0.3f, 0.95f}, 0.3f},
-    {{0.85f, -0.25f, 0.45f}, 0.7f},
+    {{0.85f, -0.25f, 0.45f}, 0.45f}, /* (0.7 at first: too strong, the user found) */
 };
 
 typedef struct CityVertex {

@@ -5,7 +5,7 @@ import sys, numpy as np
 from PIL import Image, ImageFilter
 HD = sys.argv[1]
 VERSION = int(sys.argv[2]) if len(sys.argv) > 2 else 4
-LIFT = 0.5
+LIFT = 0.9  # (0.5 at first, then 0.75: the user found the joins too dark)
 # brighter and greyer, towards the walls' dusty beige (the user's pick: A, 1.2 brighter, 0.85 of the saturation)
 BRIGHT, SAT, TOWARD = (float(v) for v in (sys.argv[3:6] if len(sys.argv) > 5 else (1.2, 0.85, 0.0)))
 WALL = np.array([196, 160, 128], np.float32)

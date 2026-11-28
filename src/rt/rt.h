@@ -36,6 +36,7 @@ void rt_trace(const char *fmt, ...);
 uint32_t rt_sel_base(uint16_t sel);
 int mouse_poll_handler(void);
 void rt_clock_wait(int repeats);
+void rt_wait_until(uint64_t until_us); /* core.c: wait, the frames and the interrupts on time */
 struct tm;
 extern int rt_fixed_clock;           /* devices.c: a fixed date and time (repeatable test runs) */
 void rt_wall_time(struct tm *out);   /* devices.c: the date and time of day the guest sees */ /* core.c: the guest spins on a clock that did not change */ /* devices.c: runs the game's int 33h event handler when due */

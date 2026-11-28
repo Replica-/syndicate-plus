@@ -45,6 +45,8 @@ void host_log(const char *line);
 /* the display's timing: the time of a recent vertical blank (host_time_us's clock) and the refresh period, both in
  * microseconds; 0 when it is not known (frames are then made at a steady rate) */
 int host_display_timing(uint64_t *vblank_us, uint64_t *period_us);
+/* a screenshot of the picture as it is shown, taken at the next one drawn (the window's: into Screenshots; else nothing) */
+void host_screenshot(void);
 
 /* ---- the city on the GPU (optional) ----
  * In missions the core can hand the platform the city as a list of images to draw, at the display's resolution,

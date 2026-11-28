@@ -978,6 +978,12 @@ static void save_png(const uint32_t *pixels, int w, int h)
     if (record_screenshot(path, pixels, w, h)) MessageBeep(MB_OK);
 }
 
+/* (the game asks for one: P in a mission, with the debug readout) */
+void host_screenshot(void)
+{
+    screenshot();
+}
+
 /* the picture captured by Direct3D, if one was asked for */
 static void save_capture(void)
 {

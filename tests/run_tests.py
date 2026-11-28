@@ -405,6 +405,33 @@ def car_route(ctx):
 
 
 @test()
+def car_smoke(ctx):
+    """mission 15 (MINIGUN SQUAD: TO THE TOP): the squad blows up the car beside it; once the explosion is over its
+    smoke rises as smoke: no fireball comes out of it (the explosion started again as its smoke rose), no fire in
+    the puffs rising from the wreck"""
+    inp = SKIP_INTRO + ['10000:move@29500;28800', '11000:click@29500;28800', '13000:click@37888;14745',
+                        '14500:click@8500;58500', '17500:click@8500;58700', '20500:click@8500;58700',
+                        '26000:click@6553;18158', '26400:click@1640;35044',   # the whole squad, its miniguns
+                        '26800:move@57856;28672'] + ['%d:rclick@57856;28672' % (27000 + 300 * k) for k in range(15)]
+    r = ctx.run('burn', 34, start=SYN, every=250, extra=['--gpu', '1280x960', '--cheats', 'MINIGUN SQUAD:TO THE TOP'],
+                inputs=inp)
+    before = r.at(26700)                 # (the view as it stays)
+    worst = (0, '')
+    for t, _ in r.frames:
+        if not 29000 <= t <= 33500:
+            continue
+        f = r.at(t)
+        hot = 0
+        for y in range(0, 220):          # the smoke high over the car (the wreck's own flames are lower)
+            for x in range(1030, 1270):
+                cr, cg, cb = f.rgb(x, y)
+                br, bg, bb = before.rgb(x, y)
+                hot += cr > 230 and cg > 190 and cr + cg + cb > br + bg + bb + 150   # fire: much brighter, yellow-white
+        worst = max(worst, (hot, name(f)))
+    check(worst[0] < 20, 'fire in the smoke over the wreck: %d hot pixels in %s' % worst)
+
+
+@test()
 def route_stairs(ctx):
     """Scandinavia (every mission open: TO THE TOP): agent 1 sent from the sunken yard on to the raised walkway (a
     click there) walks the yard, up the stairs whose first step stands on floor, over and along the walkway: it gets

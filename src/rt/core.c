@@ -588,6 +588,7 @@ static uint64_t g_next_tick;   /* next IRQ 0 (us) */
 static uint64_t g_next_bios;   /* next 18.2 Hz BIOS tick */
 static uint64_t g_next_frame;  /* next presentation */
 static uint64_t g_last_poll;
+#define POLL_BUDGET 400
 static int g_irq0_pending, g_polls_idle;
 static volatile int g_paused;
 static uint8_t g_frame[640 * 480];
@@ -632,6 +633,10 @@ static void cpu_speed_limit(uint64_t *now)
         *now = host_time_us();
     }
 }
+
+/* a sleep may last this much longer than asked (Windows: to the next millisecond of its timer, and the thread's
+ * turn): the waits that end at a frame or a timer interrupt stop sleeping this long before it */
+#define SLEEP_OVER_US 1200u
 
 /* ---- the frames made: at most 60 a second, each a little before the display's refresh that shows it ---- */
 #define FRAME_LEAD_US 5000u /* made this long before the refresh (no display timing; at least) */
@@ -854,7 +859,11 @@ void rt_poll(void)
 {
     uint64_t now;
     int delivered = 0;
-    rt_poll_budget = g_cpu_speed ? 500 : 4000; /* finer steps when the speed is limited */
+    /* how much of the program runs before the next poll: finer steps when the speed is limited.  POLL_BUDGET was
+     * 4000: the game's drawing of a mission's screen (through the VGA's planes) then ran 10-20 ms between two polls,
+     * and a frame due in that time was made late, past its refresh.  (A run on the fixed clock keeps 4000: every
+     * poll reads the clock, which moves it.) */
+    rt_poll_budget = g_cpu_speed ? 500 : rt_fixed_clock ? 4000 : POLL_BUDGET;
     if (rt_in_irq) return;
     now = host_time_us();
     cpu_speed_limit(&now);
@@ -928,10 +937,11 @@ void rt_poll(void)
     }
     /* pacing: frequent polls with nothing to do mean the guest is waiting for time to pass */
     if (!delivered && now - g_last_poll < 200u) {
-        if (++g_polls_idle > 50) {
-            /* until the next timer interrupt or frame (at most 4 ms) */
+        if (++g_polls_idle > (g_cpu_speed || rt_fixed_clock ? 50 : 50 * 4000 / POLL_BUDGET)) {
+            /* until the next timer interrupt or frame (at most 4 ms), awake before it (SLEEP_OVER_US) */
             uint64_t next = g_next_tick < g_next_frame ? g_next_tick : g_next_frame;
-            if (next > now + 1500u) host_sleep_us(next - now > 4500u ? 4000u : (uint32_t)(next - now - 500u));
+            if (next > now + SLEEP_OVER_US + 1000u)
+                host_sleep_us(next - now > SLEEP_OVER_US + 4000u ? 4000u : (uint32_t)(next - now - SLEEP_OVER_US));
             g_polls_idle = 0;
         }
     } else if (delivered) {
@@ -949,7 +959,24 @@ void rt_clock_wait(int repeats)
     now = host_time_us();
     next = g_next_tick < g_next_frame ? g_next_tick : g_next_frame;
     if (g_next_bios < next) next = g_next_bios;
-    if (next > now + 200u) host_sleep_us(next - now > 2000u ? 2000u : (uint32_t)(next - now));
+    if (next > now + SLEEP_OVER_US + 1000u)
+        host_sleep_us(next - now > SLEEP_OVER_US + 2000u ? 2000u : (uint32_t)(next - now - SLEEP_OVER_US));
+    rt_poll();
+}
+
+/* wait until `until` (host_time_us's clock), or until the next frame or timer interrupt is due if that is sooner,
+ * then poll: asleep while there is time for it, the last of the wait before `until` or a frame awake, so that the
+ * frame is made on time (a timer interrupt may come a millisecond late, as it did) */
+void rt_wait_until(uint64_t until)
+{
+    for (;;) {
+        uint64_t now = host_time_us(), exact = until < g_next_frame ? until : g_next_frame, sleep;
+        if (now >= exact || now >= g_next_tick) break;
+        sleep = g_next_tick - now < 1000u ? 1000u : g_next_tick - now;
+        if (sleep > 2000u) sleep = 2000u;
+        if (now + sleep + SLEEP_OVER_US > exact) sleep = exact - now > SLEEP_OVER_US ? exact - now - SLEEP_OVER_US : 0;
+        if (sleep >= 1000u) host_sleep_us((uint32_t)sleep);
+    }
     rt_poll();
 }
 

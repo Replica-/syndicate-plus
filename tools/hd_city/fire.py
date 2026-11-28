@@ -1,5 +1,6 @@
 """HD fire, dynamic (the flames drawn moving by the game's shader from each pixel's heat; the smoke drawn here)
-(the burning object's frames: blazes 1756-1759, flame tongues and smoke wisps 992-1002), drawn in the game's
+(the burning object's frames: blazes 1756-1759, flame tongues and smoke wisps 992-1002; the flamer's flames 739-758),
+drawn in the game's
 own silhouettes:   fire.py HDDIR SPRITEDIR -> HDDIR/sprites/NNNN.png
 Each sprite 4x, its outline the game's (smoothed); inside it turbulent fire: white-yellow where the game's pixels are
 hottest, orange, red to the edges and the tips, licks of noise rising; the grey wisps dark, rough smoke."""
@@ -8,7 +9,8 @@ import numpy as np
 from PIL import Image, ImageFilter
 HD, SRC = sys.argv[1], sys.argv[2]
 S = 4
-IDS = list(range(992, 1003)) + [1756, 1757, 1758, 1759]
+# (+ the flamer's flames, 739-758: rising, its jets each way, its bursts; ESRGAN made mud of them)
+IDS = list(range(992, 1003)) + [1756, 1757, 1758, 1759] + list(range(739, 759))
 SMOKE_IDS = {996, 997}                 # the blaze's frames' grey wisps: its smoke
 FIRE = [(0.0, (60, 8, 4)), (0.25, (150, 24, 6)), (0.45, (230, 80, 12)), (0.65, (255, 160, 40)),
         (0.82, (255, 225, 120)), (1.0, (255, 250, 230))]

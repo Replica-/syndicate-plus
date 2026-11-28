@@ -358,6 +358,10 @@ static int load_pack(const char *path)
     return 1;
 }
 
+void host_screenshot(void)
+{
+}
+
 int host_display_timing(uint64_t *vblank_us, uint64_t *period_us)
 {
     (void)vblank_us;

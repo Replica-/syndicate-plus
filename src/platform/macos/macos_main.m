@@ -182,6 +182,10 @@ static atomic_int g_present_pending;
 @end
 static SynView *g_view;
 
+void host_screenshot(void)
+{
+}
+
 int host_display_timing(uint64_t *vblank_us, uint64_t *period_us)
 {
     (void)vblank_us;

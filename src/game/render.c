@@ -152,14 +152,18 @@ static const uint8_t *sprite(int id, int *w, int *h)
         memset(g_defined, 0, sizeof g_defined);
         host_city_reset();
     }
+    if (tab + 6u > RT_MEM_SIZE) return NULL;
     *w = M[tab + 4];
     *h = M[tab + 5];
     if (*w == 0 || *h == 0) return NULL;
     if (g_sprites[id] == NULL) {
-        uint8_t *p = (uint8_t *)malloc((size_t)(*w * *h)), block[8];
-        if (p == NULL) return NULL;
+        uint8_t *p, block[8];
         px = rd32(tab);
         stride = (*w + 7) / 8;
+        /* (past the game's sprites the table goes on with other data: not drawn) */
+        if (px >= RT_MEM_SIZE || (uint32_t)(stride * *h * 5) > RT_MEM_SIZE - px) return NULL;
+        p = (uint8_t *)malloc((size_t)(*w * *h));
+        if (p == NULL) return NULL;
         for (y = 0; y < *h; y++)
             for (x = 0; x < stride; x++) {
                 const uint8_t *b = M + px + (uint32_t)((y * stride + x) * 5);
@@ -641,6 +645,139 @@ static uint8_t *hd_load(int id, const char *suffix, int w, int h)
     return p;
 }
 
+/* ---- the pack read ahead (render_preload): its PNGs decoded on a few threads of their own, from the first frame,
+ * so that no tile or sprite is read from the disk as it first comes into view (a pause of tens of ms, panning).  The
+ * caches (g_hd_tiles, g_hd_sprite, the materials') are the threads' until all is done; this thread waits for that
+ * before it reads them (preload_wait) ---- */
+#ifdef _WIN32
+#include <intrin.h>
+#include <process.h>
+#define atomic_inc(p) _InterlockedIncrement(p)
+#define atomic_get(p) (*(p)) /* (volatile: an acquire with MSVC on x86 / x64) */
+__declspec(dllimport) int __stdcall CloseHandle(void *h); /* (kernel32; not all of windows.h here) */
+#else
+#include <pthread.h>
+#define atomic_inc(p) __atomic_add_fetch((p), 1, __ATOMIC_ACQ_REL)
+#define atomic_get(p) __atomic_load_n((p), __ATOMIC_ACQUIRE)
+#endif
+#define PRELOAD_THREADS 4
+#define PRE_TILES NB_TILES
+#define PRE_SPRITES 4096 /* (NB_SPRITES, below) */
+#define PRE_TOTAL (PRE_TILES + PRE_SPRITES + 12 /* HD_MATERIALS */)
+static volatile long g_pre_next, g_pre_done;
+static int g_pre_started; /* 0 not, 1 the threads are at it (or done) */
+static uint8_t *g_hd_sprite_px[PRE_SPRITES];
+static uint16_t g_hd_sprite_w[PRE_SPRITES], g_hd_sprite_h[PRE_SPRITES];
+static uint8_t *g_mat_png[12][2]; /* a material's colours, its normals (HD_MAT_SIZE square, else NULL) */
+static int g_mat_pre; /* the materials were read ahead */
+static uint64_t g_pre_t0;
+static volatile uint64_t g_pre_t1; /* when the reading started, ended */
+static uint8_t *hd_load_png(const char *path, int *w, int *h)
+{
+    int n;
+    return stbi_load(path, w, h, &n, 4);
+}
+
+static void preload_item(int j);
+
+#ifdef _WIN32
+static unsigned __stdcall preload_main(void *arg)
+#else
+static void *preload_main(void *arg)
+#endif
+{
+    long j;
+    (void)arg;
+    while ((j = atomic_inc(&g_pre_next) - 1) < PRE_TOTAL) {
+        preload_item((int)j);
+        if (atomic_inc(&g_pre_done) == PRE_TOTAL) g_pre_t1 = host_time_us(); /* the last */
+    }
+    return 0;
+}
+
+/* the pack's PNGs read ahead, on threads of their own (once; SYND_PRELOAD=off: not, each read as it is first drawn;
+ * not on a test's fixed clock unless SYND_PRELOAD=on: the frames there stay as they were) */
+static int preload_on(void)
+{
+    const char *e = getenv("SYND_PRELOAD");
+    if (e != NULL) return strcmp(e, "off") != 0;
+    return !rt_fixed_clock;
+}
+
+void render_preload(void)
+{
+    int i;
+    if (g_pre_started || !preload_on()) return;
+    g_pre_started = 1;
+    g_pre_t0 = host_time_us();
+    for (i = 0; i < PRELOAD_THREADS; i++) {
+#ifdef _WIN32
+        uintptr_t h = _beginthreadex(NULL, 0, preload_main, NULL, 0, NULL);
+        if (h != 0) CloseHandle((void *)h);
+#else
+        pthread_t t;
+        if (pthread_create(&t, NULL, preload_main, NULL) == 0) pthread_detach(t);
+#endif
+    }
+}
+
+/* the pack read ahead: 0..1000 of it done (1000 too when it is not read ahead) */
+static int preload_progress(void)
+{
+    static int told;
+    long d;
+    if (!g_pre_started) return 1000;
+    d = atomic_get(&g_pre_done);
+    if (d < PRE_TOTAL) return (int)(d * 1000 / PRE_TOTAL);
+    if (!told) {
+        told = 1;
+        uint64_t t1 = g_pre_t1 != 0 ? g_pre_t1 : host_time_us(); /* (the last thread may not have set it yet) */
+        rt_log("HD pack read ahead in %u ms", (unsigned)((t1 - g_pre_t0) / 1000u));
+    }
+    return 1000;
+}
+
+/* before this thread reads the caches: the threads done with them */
+static void preload_wait(void)
+{
+    while (preload_progress() < 1000) host_sleep_us(1000);
+}
+
+/* item j read ahead: a tile (its colours, normals, the tile it was made from), a sprite, a material */
+static void preload_item(int j)
+{
+    char path[1200];
+    int w, h;
+    if (j < PRE_TILES) {
+        HdTile *t = &g_hd_tiles[j];
+        t->rgba = hd_load(j, "", HD_W, HD_H);
+        t->normals = t->rgba != NULL ? hd_load(j, "_n", HD_W, HD_H) : NULL;
+        t->orig = t->rgba != NULL ? hd_load(j, "_orig", TILE_W, TILE_H) : NULL;
+        t->state = t->rgba != NULL ? 1 : 2;
+    } else if (j < PRE_TILES + PRE_SPRITES) {
+        int id = j - PRE_TILES;
+        snprintf(path, sizeof path, "%s/hd/sprite_%04d.png", rt_user_dir, id);
+        g_hd_sprite_px[id] = hd_load_png(path, &w, &h);
+        if (g_hd_sprite_px[id] != NULL && (w > 65535 || h > 65535)) {
+            stbi_image_free(g_hd_sprite_px[id]);
+            g_hd_sprite_px[id] = NULL;
+        }
+        g_hd_sprite_w[id] = (uint16_t)(g_hd_sprite_px[id] != NULL ? w : 0);
+        g_hd_sprite_h[id] = (uint16_t)(g_hd_sprite_px[id] != NULL ? h : 0);
+    } else {
+        int k = j - PRE_TILES - PRE_SPRITES, c;
+        g_mat_pre = 1;
+        for (c = 0; c < 2; c++) {
+            snprintf(path, sizeof path, "%s/hd/material_%02d%s.png", rt_user_dir, k, c ? "_n" : "");
+            g_mat_png[k][c] = hd_load_png(path, &w, &h);
+            if (g_mat_png[k][c] != NULL && (w != HD_MAT_SIZE || h != HD_MAT_SIZE)) {
+                stbi_image_free(g_mat_png[k][c]);
+                g_mat_png[k][c] = NULL;
+            }
+        }
+    }
+}
+
 static const char *g_dump_tiles;
 
 void render_dump_tiles(const char *path)
@@ -680,22 +817,33 @@ static void hd_materials(void)
     static uint32_t rgb[HD_MAT_SIZE * HD_MAT_SIZE], nrm[HD_MAT_SIZE * HD_MAT_SIZE];
     int k, i;
     g_hd_materials_loaded = 1;
+    preload_wait();
     for (k = 0; k < HD_MATERIALS; k++) {
         char path[1200];
         int w, h, n;
         uint8_t *c, *nm;
-        snprintf(path, sizeof path, "%s/hd/material_%02d.png", rt_user_dir, k);
-        c = stbi_load(path, &w, &h, &n, 4);
-        if (c == NULL) continue;
-        if (w != HD_MAT_SIZE || h != HD_MAT_SIZE) {
-            stbi_image_free(c);
-            continue;
-        }
-        snprintf(path, sizeof path, "%s/hd/material_%02d_n.png", rt_user_dir, k);
-        nm = stbi_load(path, &w, &h, &n, 4);
-        if (nm != NULL && (w != HD_MAT_SIZE || h != HD_MAT_SIZE)) {
-            stbi_image_free(nm);
-            nm = NULL;
+        if (g_mat_pre) { /* read ahead (render_preload) */
+            c = g_mat_png[k][0];
+            nm = g_mat_png[k][1];
+            g_mat_png[k][0] = g_mat_png[k][1] = NULL;
+            if (c == NULL) {
+                if (nm != NULL) stbi_image_free(nm);
+                continue;
+            }
+        } else {
+            snprintf(path, sizeof path, "%s/hd/material_%02d.png", rt_user_dir, k);
+            c = stbi_load(path, &w, &h, &n, 4);
+            if (c == NULL) continue;
+            if (w != HD_MAT_SIZE || h != HD_MAT_SIZE) {
+                stbi_image_free(c);
+                continue;
+            }
+            snprintf(path, sizeof path, "%s/hd/material_%02d_n.png", rt_user_dir, k);
+            nm = stbi_load(path, &w, &h, &n, 4);
+            if (nm != NULL && (w != HD_MAT_SIZE || h != HD_MAT_SIZE)) {
+                stbi_image_free(nm);
+                nm = NULL;
+            }
         }
         for (i = 0; i < HD_MAT_SIZE * HD_MAT_SIZE; i++) {
             const uint8_t *p = c + i * 4, *q = nm != NULL ? nm + i * 4 : NULL;
@@ -720,6 +868,7 @@ static int hd_define(int image, const uint8_t *px)
     int x, y, ch;
     if (!g_hd) return 0;
     if (!g_hd_materials_loaded) hd_materials();
+    if (t->state == 0) preload_wait(); /* (read ahead: there when it is done) */
     if (t->state == 0) {
         t->rgba = hd_load(image, "", HD_W, HD_H);
         t->normals = t->rgba != NULL ? hd_load(image, "_n", HD_W, HD_H) : NULL;
@@ -812,8 +961,16 @@ static int hd_sprite(int image, const uint8_t *px, int w, int h)
     if (g_hd_sprite_state[id] == 0) {
         char path[1200];
         int iw, ih, n;
-        snprintf(path, sizeof path, "%s/hd/sprite_%04d.png", rt_user_dir, id);
-        g_hd_sprite[id] = stbi_load(path, &iw, &ih, &n, 4);
+        preload_wait();
+        if (g_pre_started) { /* read ahead (render_preload) */
+            g_hd_sprite[id] = g_hd_sprite_px[id];
+            g_hd_sprite_px[id] = NULL;
+            iw = g_hd_sprite_w[id];
+            ih = g_hd_sprite_h[id];
+        } else {
+            snprintf(path, sizeof path, "%s/hd/sprite_%04d.png", rt_user_dir, id);
+            g_hd_sprite[id] = stbi_load(path, &iw, &ih, &n, 4);
+        }
         if (g_hd_sprite[id] != NULL && (iw != w * HD_SCALE || ih != h * HD_SCALE)) {
             stbi_image_free(g_hd_sprite[id]);
             g_hd_sprite[id] = NULL;
@@ -862,21 +1019,23 @@ static int hat_rows(int id, const uint8_t *s, int sw, int sh)
 static void add_light(float fx, float fy, float rx, float ry, uint32_t colour);
 static void project_f(int32_t x, int32_t y, int32_t z, float *fx, float *fy);
 
-#define FLASH_LIGHT_R 56.0f          /* a flash's light (a muzzle flash, an explosion): its radius */
+#define FLASH_LIGHT_R 70.0f        /* a flash's light (a muzzle flash, an explosion): its radius */
 #define FLASH_LIGHT_COLOUR 0xFFC878u
 #define FIRE_LIGHT_COLOUR 0xFF8A3Cu  /* a blaze's: orange-red */
 #define FIRE_LIGHT_R 150.0f
 /* a sprite with fire in it (the HD pack's dynamic fire: blazes, a destroyed car's flames, the explosion's fireball) */
 static int fire_sprite(int id)
 {
-    return (id >= 1756 && id <= 1759) || (id >= 1005 && id <= 1008) || (id >= 765 && id <= 773) || id == 872 ||
-           id == 1552 || (id >= 1562 && id <= 1565); /* (+ the fireballs rising from a burning car, a small flame) */
+    return (id >= 1756 && id <= 1759) || (id >= 1005 && id <= 1008) || (id >= 765 && id <= 773) || id == 872; /* (+ a small flame) */
 }
 
-/* the bits rising from a fire (its small flames and smoke wisps), the explosion's smoke, smoke columns: GPU smoke */
+/* the bits rising from a fire (its small flames and smoke wisps), the explosion's smoke, smoke columns, the puffs
+ * rising from a burning car or train (1552, 1562-1565: dark smoke with a few embers in the game's: as fire they were
+ * fireballs coming out of the smoke): GPU smoke */
 static int smoke_sprite(int id)
 {
-    return (id >= 992 && id <= 1002) || (id >= 774 && id <= 779) || id == 841 || id == 842;
+    return (id >= 992 && id <= 1002) || (id >= 774 && id <= 779) || id == 841 || id == 842 || id == 1552 ||
+           (id >= 1562 && id <= 1565);
 }
 /* a flash (a muzzle flash, an explosion, a flame): a small sprite mostly of bright yellow and white pixels */
 static int flash_sprite(int id, const uint8_t *s, int sw, int sh)
@@ -910,6 +1069,8 @@ typedef struct Fx {
     float bx, by, w, h;             /* its base (from its anchor: frame pixels), half width, height: as drawn */
     float tbx, tby, tw, th;         /* as its sprites are now (what it eases to) */
     uint32_t seed;
+    int done; /* an explosion over (its life): not drawn, but kept while its sprites still come (the game's smoke
+               * rising after it), so that they do not start another (a fireball out of the smoke) */
 } Fx;
 static Fx g_fx[NB_FX];
 static uint64_t g_fx_now, g_fx_last;
@@ -920,6 +1081,14 @@ static int g_obj_person;                 /* it is a person (its flash sprites: a
 static float saturate_f(float v)
 {
     return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
+}
+
+static int g_obj_glow; /* how the object being drawn glows */
+
+/* a ricochet's (a bullet's impact): its sparks */
+static int ricochet_sprite(int id)
+{
+    return id >= 729 && id <= 733;
 }
 
 /* an explosion's sprites (its fireball, its smoke) */
@@ -995,7 +1164,8 @@ static void fx_draw(void)
         if (f->kind == FX_EXPLODE) {
             float pr = (float)(g_fx_now - f->start) / (float)FX_EXPLODE_US, r;
             if (pr >= 1.0f) {
-                f->kind = 0;
+                f->done = 1;
+                if (since > 0.5f) f->kind = 0; /* its sprites gone too */
                 continue;
             }
             r = f->w > f->h * 0.5f ? f->w : f->h * 0.5f;
@@ -1107,7 +1277,7 @@ static void draw_frame(const Target *t, int frame, int ax, int ay, float fax, fl
                                                      (uint32_t)((g_obj_wx * 7 + g_obj_wy * 13) & 255) << 8);
             }
             int burning = fire_sprite(id) && !explode_sprite(id);
-            if (t->gpu && (id < 729 || id > 733) && (burning || flash_sprite(id, s, sw, sh))) {
+            if (t->gpu && !muzzle && (id < 729 || id > 733) && (burning || flash_sprite(id, s, sw, sh))) {
                 /* it lights what is round it (by night most): two or three pools a little apart, changing each
                  * frame (a flicker, not a disc); the impacts' sparks light themselves (LIST_EFFECTS) */
                 static uint32_t flicker = 2463534242u;
@@ -1128,9 +1298,16 @@ static void draw_frame(const Target *t, int frame, int ax, int ay, float fax, fl
                 }
             }
             if ((id >= 729 && id <= 738) || flash_sprite(id, s, sw, sh)) g_obj_shade |= HOST_SHADE_LIGHT; /* no shadow */
-            if (!kind && !muzzle)
-            put(t, IMAGE_SPRITES + id, s, sw, sh, ax + ox, ay + oy, fax + (float)ox, fay + (float)oy, rd16(ea + 6u) != 0,
-                rows > 0 ? (hat & 0xFFFFFFu) | (uint32_t)rows << 24 : 0);
+            {
+                /* a ricochet's sparks (729-733): they shine themselves, all of them, by day and by night (no light
+                 * round them) */
+                int glow = g_obj_glow;
+                if (ricochet_sprite(id)) g_obj_glow = RENDER_GLOW_FULL;
+                if (!kind && !muzzle)
+                    put(t, IMAGE_SPRITES + id, s, sw, sh, ax + ox, ay + oy, fax + (float)ox, fay + (float)oy,
+                        rd16(ea + 6u) != 0, rows > 0 ? (hat & 0xFFFFFFu) | (uint32_t)rows << 24 : 0);
+                g_obj_glow = glow;
+            }
             g_put_head = 0;
             g_put_sprite = -1;
             g_obj_shade &= ~HOST_SHADE_LIGHT;
@@ -1618,7 +1795,6 @@ static const TileLight *tile_light(int id)
     return l;
 }
 
-static int g_obj_glow; /* how the object being drawn glows */
 
 /* a station platform's edge by the track (tiles 128, 129, one the other's mirror): its white edge lights and its
  * red lights shine; its signal lamp red, or green while a train stands at the platform (platform_lights) */
@@ -1640,6 +1816,33 @@ static int g_ntrain;
 static int train_sprite(int id)
 {
     return id >= 1683 && id <= 1687;
+}
+
+/* the light pylons' lamp panels (hung out on the pylon's arms, their strips lit): they light the floor right under
+ * them, cool white with the strips' blue in it, a bright patch the panel's size and a fainter spill round it */
+#define PANEL_LIGHT_CORE 0xD8F4FFu
+#define PANEL_LIGHT_SPILL 0x6AB8E0u
+static int lamp_panel(int id)
+{
+    return id == 140 || id == 240 || id == 241;
+}
+
+static void panel_light(uint32_t cols, int mx, int my, int tx, int ty, int tz)
+{
+    uint32_t col = rd32(cols + (uint32_t)(tx + ty * mx) * 4u);
+    int z;
+    float fx, fy;
+    (void)my;
+    for (z = tz - 1; z >= 0; z--) /* the floor under it: the first tile down */
+        if (M[col + (uint32_t)z] != 0) break;
+    if (z < 0) z = 0;
+    /* the middle of that tile's top (its picture's top diamond) */
+    project_f(tx * 256, ty * 256, z * 128, &fx, &fy);
+    fx += (float)render_tile_dx + 32.0f;
+    fy += (float)render_tile_dy + 16.0f;
+    int n;
+    for (n = 0; n < 3; n++) add_light(fx, fy, 38.0f, 22.0f, PANEL_LIGHT_CORE); /* (the lights add up) */
+    add_light(fx, fy + 2.0f, 84.0f, 52.0f, PANEL_LIGHT_SPILL);
 }
 
 /* tile id (PLATFORM_TILE or its mirror) at tx, ty, tz, its picture's top left fx, fy: its signal lamp (on its end, at
@@ -1698,13 +1901,13 @@ static float g_car_speed[64];
 static uint8_t g_car_dead[64]; /* seen burning or wrecked: no lights for the rest of the mission */
 static uint32_t g_car_map;
 
-#define SHOT_LIGHT_RX 13.0f          /* an impact's sparks: a small, local light */
-#define SHOT_LIGHT_COLOUR 0xFFB860u  /* warm */
 
 #define POLICE_FIRST 1707 /* the police car's sprites */
 #define POLICE_LAST 1709
-#define POLICE_RED 0xFF2010u
-#define POLICE_BLUE 0x2040FFu
+#define POLICE_RED 0xFF1A0Cu
+#define POLICE_BLUE 0x1A3CFFu
+#define POLICE_CYCLE_US 700000u /* the light bar's: red, then blue */
+#define POLICE_R 70.0f          /* its light's radius (frame pixels; the wash nearly twice) */
 
 /* a frame with one of sprites lo..hi */
 static int frame_has(int frame, int lo, int hi)
@@ -1727,7 +1930,8 @@ static int wreck_frame(int frame)
     if (e == 0) return 0;
     for (;;) {
         int id = rd16(elements + e * 10u) / 6;
-        if ((id >= WRECK_FIRST && id <= WRECK_LAST) || fire_sprite(id) || (id >= 765 && id <= 779) ||
+        if ((id >= WRECK_FIRST && id <= WRECK_LAST) || fire_sprite(id) || id == 1552 || (id >= 1562 && id <= 1565) ||
+            (id >= 765 && id <= 779) ||
             (id >= 800 && id <= 809) || id == 841 || id == 842) return 1; /* burnt, burning, blowing up */
         e = rd16(elements + e * 10u + 8u);
         if (e == 0 || ++g > 64) return 0;
@@ -1755,14 +1959,27 @@ static void object_lights(int li, int i, int32_t x, int32_t y, int32_t z, int32_
             g_car_dir[i][1] = cosf((float)heading * 6.2832f / 256.0f);
         }
         if (frame_has(frame, POLICE_FIRST, POLICE_LAST)) {
-            /* a police car: its roof's lights, red and blue in turn (each a light round the car and a glow on it) */
-            int blue = (int)(host_time_us() / 350000u) & 1, s;
-            project_f(x, y, z + 60, &fx, &fy);
-            for (s = -1; s <= 1; s += 2) {
-                int on = (s < 0) != blue;
-                float lx = fx + (float)render_obj_dx + (float)s * 5.0f, ly = fy + (float)render_obj_dy - 6.0f;
-                add_light(lx, ly + 10.0f, on ? 70.0f : 0.0f, on ? 45.0f : 0.0f, s < 0 ? POLICE_RED : POLICE_BLUE);
-                if (on) add_light(lx, ly, 5.0f, 4.0f, HOST_LIGHT_GLOW | (s < 0 ? POLICE_RED : POLICE_BLUE));
+            /* a police car: its roof's light bar washing the street round it in red and blue: the red side and the
+             * blue side in turn, each a double flash (on, off, on, then the other), the colour thrown out to the
+             * car's side it is on; the other side fading, so the two colours overlap a moment (purple) */
+            uint64_t now = host_time_us();
+            int s;
+            float side_x = -g_car_dir[i][1], side_y = g_car_dir[i][0]; /* (across the car, world units) */
+            for (s = 0; s < 2; s++) {
+                /* its time in its half of the cycle: flashes at 0 and 0.18 of it, each 0.12 long, then off */
+                float ph = (float)((now + (s ? POLICE_CYCLE_US / 2u : 0u)) % POLICE_CYCLE_US) / (float)POLICE_CYCLE_US;
+                float k = ph < 0.12f ? 1.0f : ph < 0.18f ? 0.25f : ph < 0.30f ? 1.0f : ph < 0.45f ? (0.45f - ph) / 0.15f : 0.0f;
+                float sgn = s ? 1.0f : -1.0f, lx, ly;
+                uint32_t c = s ? POLICE_BLUE : POLICE_RED;
+                int n;
+                if (k <= 0.0f) continue;
+                project_f(x + (int32_t)(side_x * 120.0f * sgn), y + (int32_t)(side_y * 120.0f * sgn), z, &fx, &fy);
+                lx = fx + (float)render_obj_dx;
+                ly = fy + (float)render_obj_dy;
+                /* (dimmed by scaling the colour: the lights add up in colour, per pixel) */
+                c = (uint32_t)(((c >> 16) & 255) * k) << 16 | (uint32_t)(((c >> 8) & 255) * k) << 8 | (uint32_t)((c & 255) * k);
+                for (n = 0; n < 2; n++) add_light(lx, ly, POLICE_R, POLICE_R * 0.62f, c);
+                add_light(lx, ly, POLICE_R * 1.9f, POLICE_R * 1.2f, c); /* the wide wash */
             }
         }
         /* slowing down (its speed a tick under the speed it kept) or standing: braking */
@@ -2307,13 +2524,9 @@ static void draw_obj(const Target *t, const Obj *o)
     g_obj_shade = 0;
 }
 
-void render_city(uint32_t *rgb, int w, int h, const uint32_t *pal, int x0, int y0, int x1, int y1, uint64_t now_us)
+/* the GPU's images made again when the HD pack is turned on or off, or (on the GPU) in another palette */
+static void city_images_for(const uint32_t *pal, int gpu)
 {
-    static Obj objs[2048];
-    uint32_t map, cols;
-    if (g_ra.map == 0) return;
-    g_fx_now = now_us; /* the effects' clock: when this frame is shown */
-    if (g_dump_tiles != NULL && g_have_types) dump_tiles(pal);
     if (g_hd != g_hd_want) {
         /* HD textures on or off: the GPU's images made again */
         g_hd = g_hd_want;
@@ -2321,7 +2534,7 @@ void render_city(uint32_t *rgb, int w, int h, const uint32_t *pal, int x0, int y
         memset(g_defined, 0, sizeof g_defined);
         host_city_reset();
     }
-    if (rgb == NULL && memcmp(g_image_pal, pal, sizeof g_image_pal) != 0) {
+    if (gpu && memcmp(g_image_pal, pal, sizeof g_image_pal) != 0) {
         /* another palette: the GPU's images are made again in its colours */
         static int resets;
         memcpy(g_image_pal, pal, sizeof g_image_pal);
@@ -2329,6 +2542,62 @@ void render_city(uint32_t *rgb, int w, int h, const uint32_t *pal, int x0, int y
         host_city_reset();
         if (++resets <= 20 || resets % 100 == 0) rt_log("city images made again: another palette (%d)", resets);
     }
+}
+
+/* ---- a mission's images loaded before it starts (render_load_mission, render_loading) ---- */
+static int g_load_next = -1; /* the next image to make (-1: none to make) */
+
+int render_load_mission(void)
+{
+    if (!preload_on()) return 0;
+    render_preload();
+    g_load_next = 0;
+    return 1;
+}
+
+int render_loading(const uint32_t *pal, int gpu, int budget_us)
+{
+    uint64_t t0 = host_time_us();
+    int p = preload_progress();
+    if (g_load_next < 0) return 1000;
+    if (p < 1000) return p * 9 / 10;
+    if (!gpu || !g_hd_want || g_ra.map == 0) {
+        g_load_next = -1;
+        return 1000;
+    }
+    city_images_for(pal, 1);
+    /* every tile, then every sprite of the pack (the rest are the game's, small and quick to make as they come) */
+    while (g_load_next < IMAGE_SPRITES + NB_SPRITES) {
+        int i = g_load_next++, w, h;
+        const uint8_t *px;
+        if (g_defined[i]) continue;
+        if (i < IMAGE_SPRITES) {
+            if ((px = tile(i)) == NULL) continue;
+            w = TILE_W, h = TILE_H;
+        } else {
+            int id = i - IMAGE_SPRITES;
+            int pack = g_hd_sprite_state[id] == 1 || (g_hd_sprite_state[id] == 0 && g_hd_sprite_px[id] != NULL);
+            if (!pack || id < PEOPLE_SPRITES || is_head(id) || (px = sprite(id, &w, &h)) == NULL) continue;
+        }
+        define_image(i, px, w, h);
+        g_defined[i] = 1;
+        if (host_time_us() - t0 >= (uint64_t)budget_us) break;
+    }
+    if (g_load_next >= IMAGE_SPRITES + NB_SPRITES) {
+        g_load_next = -1;
+        return 1000;
+    }
+    return 900 + g_load_next * 100 / (IMAGE_SPRITES + NB_SPRITES);
+}
+
+void render_city(uint32_t *rgb, int w, int h, const uint32_t *pal, int x0, int y0, int x1, int y1, uint64_t now_us)
+{
+    static Obj objs[2048];
+    uint32_t map, cols;
+    if (g_ra.map == 0) return;
+    g_fx_now = now_us; /* the effects' clock: when this frame is shown */
+    if (g_dump_tiles != NULL && g_have_types) dump_tiles(pal);
+    city_images_for(pal, rgb == NULL);
     map = rd32(P_MAP);
     sun_at(now_us, map);
     cols = map + 12u;
@@ -2407,12 +2676,7 @@ void render_city(uint32_t *rgb, int w, int h, const uint32_t *pal, int x0, int y
                 project_f(x, y, z, &sfx, &sfy);
                 objs[nobj].glow = (uint8_t)static_lights(a, frame, sfx + (float)render_obj_dx, sfy + (float)render_obj_dy);
             }
-            if (t.gpu && li == LIST_EFFECTS) {
-                float sfx, sfy;
-                project_f(x, y, z, &sfx, &sfy);
-                add_light(sfx + (float)render_obj_dx, sfy + (float)render_obj_dy - 2.0f, SHOT_LIGHT_RX, SHOT_LIGHT_RX * 0.6f,
-                          SHOT_LIGHT_COLOUR);
-            }
+            /* (the effects, a bullet's impact: no light round them; their sparks shine themselves) */
             if (li == LIST_CARS && g_ntrain < NB_TRAIN) { /* a carriage of the train: where, moving or not */
                 uint32_t fr = rd32(P_FRAMES) + (uint32_t)frame * 8u;
                 if (train_sprite(rd16(rd32(P_ELEMENTS) + rd16(fr) * 10u) / 6)) {
@@ -2495,6 +2759,7 @@ void render_city(uint32_t *rgb, int w, int h, const uint32_t *pal, int x0, int y
                         g_tile_shade = 0;
                         g_translucent = 0;
                         if (t.gpu) tile_lights_at(tid, ffx + (float)render_tile_dx, ffy + (float)render_tile_dy);
+                        if (t.gpu && lamp_panel(tid)) panel_light(cols, mx, my, tx, ty, tz);
                         if (t.gpu && (tid == PLATFORM_TILE || tid == PLATFORM_TILE_M))
                             platform_lights(tid, tx, ty, tz, ffx + (float)render_tile_dx, ffy + (float)render_tile_dy);
                         if (g_ndrawn < NB_DRAWN) {

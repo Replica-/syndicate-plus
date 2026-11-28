@@ -123,6 +123,9 @@ typedef struct GameAddrs {
     uint32_t regions;      /* the world map's regions, REGION_SIZE bytes each (+0x11 the mission, +0x12 the text of
                             * the name) */
     uint32_t squad;        /* (8 bits x 4) the team selection's agents (the company's), by box */
+    /* the mission loop's drawing of the map's tiles into the game's own picture, after the tick's work (then come
+     * what stands on them, the people, the cars, the trees ..., and the side panel) */
+    uint32_t draw_tiles;
 } GameAddrs;
 
 static const GameAddrs k_addrs[] = {
@@ -131,37 +134,37 @@ static const GameAddrs k_addrs[] = {
      0x41d380u, 0x40e300u, 0x478110u, 0x40bec0u, 0x470000u, 0x47e790u, 0x44b46au, 0x445314u,
      0x408810u, 0x445304u, 0x450b50u, 0x443ef8u, 0x4086f0u, 0x4077e7u, 0xF4u, 0xECu, 0,
      0x427110u, 0x419530u, 0x420250u, 0x44ab60u, 0x450b28u, 0x426940u, 0x450b5au,
-     0x428350u, 0x428a60u, 0x4441a4u, 0x44a50du, 0x44539cu, 0x451be0u, 0x444d92u, 0x450b2eu, 0x450b36u, 0x44b060u, 0x450aa4u},
+     0x428350u, 0x428a60u, 0x4441a4u, 0x44a50du, 0x44539cu, 0x451be0u, 0x444d92u, 0x450b2eu, 0x450b36u, 0x44b060u, 0x450aa4u, 0x40df10u},
     {GAME_SYN_S, 0x427e70u, 0x417d80u, 0x428310u, 0x449168u,
      0x413e90u, 0x44bc94u, 0x417u, 0x44e30eu, 0x442f78u, 0x4453ecu, 0x449028u, 0x447f32u,
      0x41d2c0u, 0x40e2f0u, 0x478110u, 0x40beb0u, 0x470000u, 0x47e790u, 0x448c62u, 0x442b0cu,
      0x408810u, 0x442afcu, 0x44e348u, 0x441e10u, 0x4086f0u, 0x4077e7u, 0xF4u, 0xECu, 0,
      0x427030u, 0x419490u, 0x420190u, 0x448358u, 0x44e320u, 0x426860u, 0x44e352u,
-     0x428240u, 0x428950u, 0x4420bcu, 0x447d05u, 0x442b94u, 0x44f3d8u, 0x442592u, 0x44e326u, 0x44e32eu, 0x448858u, 0x44e29cu},
+     0x428240u, 0x428950u, 0x4420bcu, 0x447d05u, 0x442b94u, 0x44f3d8u, 0x442592u, 0x44e326u, 0x44e32eu, 0x448858u, 0x44e29cu, 0x40df00u},
     {GAME_SYN_G, 0x427e70u, 0x417d80u, 0x428310u, 0x4491ccu,
      0x413e90u, 0x44bcf8u, 0x417u, 0x44e372u, 0x442fdcu, 0x445450u, 0x44908cu, 0x447f96u,
      0x41d2c0u, 0x40e2f0u, 0x478110u, 0x40beb0u, 0x470000u, 0x47e790u, 0x448cc6u, 0x442b70u,
      0x408810u, 0x442b60u, 0x44e3acu, 0x441e74u, 0x4086f0u, 0x4077e7u, 0xF4u, 0xECu, 0,
      0x427030u, 0x419490u, 0x420190u, 0x4483bcu, 0x44e384u, 0x426860u, 0x44e3b6u,
-     0x428240u, 0x428950u, 0x442120u, 0x447d69u, 0x442bf8u, 0x44f43cu, 0x4425f6u, 0x44e38au, 0x44e392u, 0x4488bcu, 0x44e300u},
+     0x428240u, 0x428950u, 0x442120u, 0x447d69u, 0x442bf8u, 0x44f43cu, 0x4425f6u, 0x44e38au, 0x44e392u, 0x4488bcu, 0x44e300u, 0x40df00u},
     {GAME_AR, 0x4295f0u, 0x418e20u, 0x429ae0u, 0x460958u,
      0x414960u, 0x463c1cu, 0x42du, 0x463bfeu, 0x455750u, 0x457bc4u, 0x460818u, 0x45f686u,
      0x41e9c0u, 0x40e270u, 0x488110u, 0x40bbe0u, 0x480000u, 0x48e790u, 0x4603e8u, 0x4552dcu,
      0x408700u, 0x4552ccu, 0x4662b1u, 0x453e5cu, 0x4085e0u, 0x4076e9u, 0xECu, 0xF0u, 1,
      0x428690u, 0x41a550u, 0x4217c0u, 0x45faacu, 0x463c12u, 0x427ec0u, 0x4662beu,
-     0x429c30u, 0x42a190u, 0x45410cu, 0x45f459u, 0x45536cu, 0x467338u, 0x454d4eu, 0x463c14u, 0x466297u, 0x45ffacu, 0x463b88u},
+     0x429c30u, 0x42a190u, 0x45410cu, 0x45f459u, 0x45536cu, 0x467338u, 0x454d4eu, 0x463c14u, 0x466297u, 0x45ffacu, 0x463b88u, 0x40de90u},
     {GAME_AR_S, 0x429570u, 0x418dd0u, 0x429a60u, 0x45e048u,
      0x414910u, 0x46130cu, 0x42du, 0x4612eeu, 0x452e40u, 0x4552b4u, 0x45df08u, 0x45cd76u,
      0x41e940u, 0x40e280u, 0x488110u, 0x40bbf0u, 0x480000u, 0x48e790u, 0x45dad8u, 0x4529ccu,
      0x408700u, 0x4529bcu, 0x4639a1u, 0x451c9cu, 0x4085e0u, 0x4076e9u, 0xECu, 0xF0u, 1,
      0x428610u, 0x41a4f0u, 0x421740u, 0x45d19cu, 0x461302u, 0x427e40u, 0x4639aeu,
-     0x429bb0u, 0x42a110u, 0x451f4cu, 0x45cb49u, 0x452a5cu, 0x464a28u, 0x45243eu, 0x461304u, 0x463987u, 0x45d69cu, 0x461278u},
+     0x429bb0u, 0x42a110u, 0x451f4cu, 0x45cb49u, 0x452a5cu, 0x464a28u, 0x45243eu, 0x461304u, 0x463987u, 0x45d69cu, 0x461278u, 0x40dea0u},
     {GAME_AR_G, 0x429570u, 0x418dd0u, 0x429a60u, 0x45e0b0u,
      0x414910u, 0x461374u, 0x42du, 0x461356u, 0x452ea8u, 0x45531cu, 0x45df70u, 0x45cddeu,
      0x41e940u, 0x40e280u, 0x488110u, 0x40bbf0u, 0x480000u, 0x48e790u, 0x45db40u, 0x452a34u,
      0x408700u, 0x452a24u, 0x463a09u, 0x451d04u, 0x4085e0u, 0x4076e9u, 0xECu, 0xF0u, 1,
      0x428610u, 0x41a4f0u, 0x421740u, 0x45d204u, 0x46136au, 0x427e40u, 0x463a16u,
-     0x429bb0u, 0x42a110u, 0x451fb4u, 0x45cbb1u, 0x452ac4u, 0x464a90u, 0x4524a6u, 0x46136cu, 0x4639efu, 0x45d704u, 0x4612e0u},
+     0x429bb0u, 0x42a110u, 0x451fb4u, 0x45cbb1u, 0x452ac4u, 0x464a90u, 0x4524a6u, 0x46136cu, 0x4639efu, 0x45d704u, 0x4612e0u, 0x40dea0u},
 };
 
 static const GameAddrs *g_addrs; /* the running program's (NULL: the launcher, the intros) */
@@ -455,6 +458,7 @@ static void cheat_names(void)
 #define SC_S 0x1fu
 #define SC_D 0x20u
 #define SC_N 0x31u
+#define SC_P 0x19u
 #define SC_B 0x30u                /* held in a mission: see inside the buildings */
 static volatile int g_see_inside;
 static int g_click_sx, g_click_sy; /* where on the picture the last click was (B held: the order goes to the floor seen
@@ -468,7 +472,10 @@ static int g_click_sx, g_click_sy; /* where on the picture the last click was (B
 #define SC_RBRACKET 0x1bu
 static volatile int g_editor;
 static volatile int g_cells; /* Ctrl+N: each tile top one can stand on labelled with its cell (x,y,height) */
-static volatile int g_debug_info = 1; /* the debug readout at the top right (Ctrl+D hides it, shows it again) */
+static volatile int g_debug_info; /* the debug readout at the top right: Ctrl+D shows it (and hides it again) */
+static volatile uint64_t g_debug_until; /* P: shown until then, and a screenshot taken with it (g_debug_shot frames on) */
+static volatile int g_debug_shot;
+#define DEBUG_SHOWN_US 4000000u
 static volatile int g_edit_key;
 
 static volatile uint64_t g_tick_us;   /* the last tick of a mission */
@@ -504,9 +511,19 @@ static void mission_time(void)
     render_mission_time = id >= 1 && id <= 5 ? times[id] : 0;
 }
 
+/* a mission is on while its ticks come.  A tick may be late (the game's own work, a route found, the disk): only
+ * after MISSION_GONE_US without one is the mission taken to be over; a menu's frame (200 lines: game_overlay) ends
+ * it at once.  (It was 200 ms: a tick that late showed the game's own picture for a moment, then the city anew,
+ * the view and the routes forgotten.) */
+#define MISSION_GONE_US 1000000u
+/* a mission starting: its images being made (render_loading), the mission waiting for them (on_frame_wait) and
+ * the frames showing how far it is (loading_screen); at most LOADING_MAX_US */
+static int g_loading;
+static uint64_t g_loading_us;
+#define LOADING_MAX_US 20000000u
 static int in_mission(void)
 {
-    return g_tick_us != 0 && (g_menu || host_time_us() - g_tick_us < 200000u);
+    return g_tick_us != 0 && (g_menu || g_loading || host_time_us() - g_tick_us < MISSION_GONE_US);
 }
 
 static int renderer_on(void);
@@ -584,6 +601,14 @@ uint32_t game_key_filter(uint32_t sc, int down)
     /* Ctrl+N in a mission: the cells' numbers on or off */
     if (k == SC_N && g_down[SC_CTRL] && in_mission()) {
         if (down && !was_down) g_cells = !g_cells;
+        return 0;
+    }
+    /* P in a mission: the debug readout shown for a few seconds, and a screenshot taken with it in */
+    if (k == SC_P && !g_down[SC_CTRL] && in_mission()) {
+        if (down && !was_down) {
+            g_debug_until = host_time_us() + DEBUG_SHOWN_US;
+            g_debug_shot = 3; /* (once the frames shown have it) */
+        }
         return 0;
     }
     /* Ctrl+D in a mission: the debug readout on or off */
@@ -3155,6 +3180,36 @@ static int on_menu_title(uint32_t addr)
     return 0;
 }
 
+/* the mission's images being made (render_loading, `progress` 0..1000): the frame black, LOADING and a bar in the
+ * mission menu's colours, a light running along the bar's filled part (it moves while a step takes long) */
+#define LOADING_BUDGET_US 12000 /* of a frame's work */
+#define LOADING_SHOW_US 400000  /* only black before (most often it is done by then: no bar flashing by) */
+#define LOADING_BAR_W 320
+#define LOADING_BAR_H 12
+static void loading_screen(uint32_t *rgb, int w, int progress, int shown)
+{
+    static const char *title = "LOADING";
+    int x, y, cx = w / 2, cy = 240, left = cx - LOADING_BAR_W / 2, right = cx + LOADING_BAR_W / 2;
+    int top = cy + 8, bottom = top + LOADING_BAR_H, fill = left + 3 + (LOADING_BAR_W - 6) * progress / 1000;
+    int run = (int)((host_time_us() / 4000u) % (uint64_t)(LOADING_BAR_W + 60)) - 30 + left;
+    if (!g_font_loaded) load_menu_font();
+    for (y = 0; y < 480; y++)
+        for (x = 0; x < w; x++) rgb[y * w + x] = 0;
+    if (!shown) return;
+    menu_text(rgb, w, cx - menu_text_width(title) / 2, cy - 30, title, MENU_BRIGHT);
+    for (y = top; y < bottom; y++)
+        for (x = left; x < right; x++) {
+            int edge = y < top + 2 || y >= bottom - 2 || x < left + 2 || x >= right - 2;
+            if (edge) {
+                plot_any(rgb, w, x, y, MENU_FRAME);
+            } else if (x >= left + 3 && x < fill && y >= top + 3 && y < bottom - 3) {
+                int d = x - run < 0 ? run - x : x - run;
+                plot_any(rgb, w, x, y, MENU_BAR_SEL);
+                if (d < 30) plot_any_blend(rgb, w, x, y, MENU_BRIGHT, (30 - d) * 5);
+            }
+        }
+}
+
 int game_overlay(const uint8_t *index, const uint32_t *palette, uint32_t *rgb, int w, int h)
 {
     uint64_t age;
@@ -3164,6 +3219,8 @@ int game_overlay(const uint8_t *index, const uint32_t *palette, uint32_t *rgb, i
         static const HostMenuSides none; /* the wide menu's sides only under it (wide_menu) */
         host_menu_sides(&none);
     }
+    render_preload(); /* the HD pack read ahead from the first frame (once) */
+    if (h == 200) g_tick_us = 0, g_loading = 0; /* a menu: no mission is on */
     if (g_addrs != NULL && w >= 320 && h == 200) {
         static uint32_t game[320 * 200];
         int y;
@@ -3194,6 +3251,20 @@ int game_overlay(const uint8_t *index, const uint32_t *palette, uint32_t *rgb, i
     if (g_addrs != NULL && !in_mission()) menu_true_colour(index, palette, rgb, w, h);
     if (g_addrs == NULL || w < 640 || h != 480 || !in_mission()) return 0;
     g_cw = w;
+    if (g_loading) {
+        if (!renderer_on() || getenv("SYND_RENDER_TEST") != NULL) {
+            g_loading = 0;
+        } else {
+            int p = render_loading(palette, host_city_gpu(), LOADING_BUDGET_US);
+            if (p < 1000) {
+                loading_screen(rgb, w, p, host_time_us() - g_loading_us >= LOADING_SHOW_US);
+                return 1;
+            }
+            g_loading = 0;
+            g_tick_us = host_time_us(); /* (no tick came meanwhile: in_mission) */
+            rt_log("mission loaded in %u ms", (unsigned)((host_time_us() - g_loading_us) / 1000u));
+        }
+    }
     panel_true_colour(index, rgb, w);
     if (getenv("SYND_RENDER_TEST") != NULL) {
         render_test(rgb, palette);
@@ -3205,7 +3276,10 @@ int game_overlay(const uint8_t *index, const uint32_t *palette, uint32_t *rgb, i
     draw_drops(rgb, w);
     if (g_editor && renderer_on()) light_editor(rgb, w);
     if (g_cells && renderer_on()) cell_labels(rgb, w);
-    if (g_debug_info && renderer_on()) debug_info(rgb, w);
+    if ((g_debug_info || host_time_us() < g_debug_until) && renderer_on()) {
+        debug_info(rgb, w);
+        if (g_debug_shot > 0 && --g_debug_shot == 0) host_screenshot();
+    }
     if (g_menu_key == 0xFFFFu) { /* Escape: the menu opens */
         g_menu_key = 0;
         g_menu = 1;
@@ -3821,6 +3895,17 @@ static int on_frame_wait(uint32_t addr)
         host_sleep_us(2000);
         rt_poll();
     }
+    /* the mission's images being made: it waits for them (the frames go on, showing how far it is) */
+    while (g_loading && !host_should_quit()) {
+        if (host_time_us() - g_loading_us > LOADING_MAX_US) {
+            rt_log("mission loading: given up after %u s", LOADING_MAX_US / 1000000u);
+            g_loading = 0;
+            break;
+        }
+        host_sleep_us(2000);
+        rt_poll();
+        g_tick_us = host_time_us(); /* (no tick comes meanwhile: the mission is not taken to be over) */
+    }
     /* Abort mission: the game's Escape, held a few ticks (the game looks at the keys held at its ticks) */
     if (g_abort == 1) {
         g_pass_esc = 1;
@@ -3842,9 +3927,7 @@ static int on_frame_wait(uint32_t addr)
     /* late (a pause, a slow tick): start again from now, no catching up */
     if (g_pace_next == 0 || now > g_pace_next + period) g_pace_next = now;
     while (now < g_pace_next && !host_should_quit()) {
-        uint64_t left = g_pace_next - now;
-        if (left > 1500u) host_sleep_us(left > 2500u ? 2000u : (uint32_t)(left - 500u));
-        rt_poll(); /* interrupts, frames and sound go on */
+        rt_wait_until(g_pace_next); /* interrupts, frames and sound go on, each at its time */
         now = host_time_us();
     }
     g_pace_slot = g_pace_next;
@@ -3852,6 +3935,20 @@ static int on_frame_wait(uint32_t addr)
     g_pace_next += period;
     WR8(g_addrs->wait_count, 0xFFu); /* the game's wait is over */
     return 0;
+}
+
+/* the game's own map's tiles: not drawn while the city is this program's (its part of the game's picture is
+ * see-through, or drawn over, in every frame: smooth_city); a few ms of the game's work in a tick.  (Not what stands
+ * on them: as it draws the people and the cars the game notes where each is on the screen, and a click finds what
+ * it is on from that: without it the squad cannot be sent into a car.)  SYND_GAME_MAP=on: drawn. */
+static int on_draw_map(uint32_t addr)
+{
+    (void)addr;
+    if (!in_mission() || !renderer_on() || getenv("SYND_RENDER_TEST") != NULL ||
+        (getenv("SYND_GAME_MAP") != NULL && strcmp(getenv("SYND_GAME_MAP"), "on") == 0))
+        return 0;
+    R.esp += 4u; /* ret */
+    return 1;
 }
 
 static int on_mission_tick(uint32_t addr)
@@ -3869,6 +3966,12 @@ static int on_mission_tick(uint32_t addr)
         memset(g_drops, 0, sizeof g_drops);
         watch_hits(1);
         render_reset();
+        /* its images made before it starts (on the GPU: the HD pack's, read from the disk as they first came into
+         * view, paused the city as it was panned) */
+        if (renderer_on() && host_city_gpu() && render_load_mission()) {
+            g_loading = 1;
+            g_loading_us = host_time_us();
+        }
         memset(g_route, 0, sizeof g_route);
         memset(g_drive, 0, sizeof g_drive);
         load_tile_types(); /* (they may differ from game to game) */
@@ -3944,4 +4047,5 @@ void additions_install(int game)
     coat_load();
     hook_add(g_addrs->frame_wait, on_frame_wait);
     hook_add(g_addrs->draw_scanner, on_draw_scanner);
+    hook_add(g_addrs->draw_tiles, on_draw_map);
 }

@@ -105,6 +105,14 @@ extern int (*render_ped_look)(int ped, uint32_t look[3]);
 /* the HD texture pack (rt_user_dir/hd: tile_NNN.png 4 times a tile's size, tile_NNN_n.png its normals,
  * tile_NNN_orig.png the tile it was made from): its tiles instead of the game's, on the GPU (on by default) */
 void render_set_hd(int on);
+/* the pack's PNGs read ahead on threads of their own (once, from the first call; SYND_PRELOAD=off: not) */
+void render_preload(void);
+/* a new mission: its images are to be made before it starts (render_loading); 0 when they are not (made as they
+ * are first drawn: SYND_PRELOAD=off, a test's fixed clock) */
+int render_load_mission(void);
+/* the mission's images made (the pack read ahead first), for at most budget_us of this call: how far it is,
+ * 0..1000 (1000: done, the mission can start); gpu: the city is drawn on the GPU (else nothing is to be made) */
+int render_loading(const uint32_t *pal, int gpu, int budget_us);
 /* the sun's shadows in missions (the GPU's; on by default) */
 extern int render_shadows;
 /* the tiles in the next mission's palette (256 x 64 x 48 pixels 0xAARRGGBB, 0 transparent) and their types (256
