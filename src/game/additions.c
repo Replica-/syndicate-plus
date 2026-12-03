@@ -2732,6 +2732,7 @@ static void mission_menu(uint32_t *rgb, int w)
 
 #define MARKER_COLOUR 0x5aff5au
 static void draw_drive_ends(uint32_t *rgb, int w);
+static void draw_walk_ends(uint32_t *rgb, int w);
 
 
 /* the side panel of a mission in true colour: the agents in their boxes wear the colour chosen. The game draws their
@@ -3289,6 +3290,7 @@ int game_overlay(const uint8_t *index, const uint32_t *palette, uint32_t *rgb, i
     solid_selected_boxes(index, palette, rgb, w);
     draw_scanner_extras(rgb, w);
     draw_drive_ends(rgb, w);
+    draw_walk_ends(rgb, w);
     if (g_marker_us == 0 || host_time_us() - g_marker_us >= MARKER_US) {
         g_marker_us = 0;
         if (g_menu) {
@@ -3801,6 +3803,92 @@ static int car_label(uint32_t ped, int slot, int *id, int *dx)
     return 1;
 }
 
+/* ---- where each agent of the squad sent walking goes: the tile it stops on (its route's end, else its target)
+ * outlined on its floor until it gets there (as a car's end), so that the player sees where it will be, not where
+ * the click was ---- */
+#define WALK_END_NEAR 96          /* world units from the tile's middle: there */
+#define WALK_END_STILL_US 1500000u /* not moving this long: stopped short (blocked) */
+#define WALK_END_MAX_US 30000000u
+static struct {
+    int on;
+    int32_t cx, cy, z;   /* the tile (map cell) and its floor's height */
+    int32_t lx, ly;      /* where the agent was last seen, and since when there */
+    uint64_t still_us, since_us;
+} g_walk_end[4];
+
+/* the tile agent `slot` now walks to (after its order and its route are made): the marker's flash there too */
+static void walk_end_set(int slot, uint32_t ped)
+{
+    int32_t x, y, z;
+    if (g_route[slot].n > 0) {
+        const PathPoint *e = &g_route[slot].pt[g_route[slot].n - 1];
+        x = e->x, y = e->y, z = e->z;
+    } else {
+        x = (int16_t)RD16(ped + PED_TARGET);
+        y = (int16_t)RD16(ped + PED_TARGET + 2u);
+        z = (int16_t)RD16(ped + PED_TARGET + 4u);
+    }
+    if (x < 0 || y < 0) return;
+    g_walk_end[slot].on = 1;
+    g_walk_end[slot].cx = x >> 8;
+    g_walk_end[slot].cy = y >> 8;
+    g_walk_end[slot].z = z;
+    g_walk_end[slot].lx = (int16_t)RD16(ped + PED_X);
+    g_walk_end[slot].ly = (int16_t)RD16(ped + PED_Y);
+    g_walk_end[slot].still_us = g_walk_end[slot].since_us = host_time_us();
+    g_marker[0] = g_walk_end[slot].cx * 256 + 128; /* (the order's flash: on that tile's middle) */
+    g_marker[1] = g_walk_end[slot].cy * 256 + 128;
+    g_marker[2] = z;
+}
+
+/* a line from x0, y0 to x1, y1, 2 pixels thick */
+static void line2(uint32_t *rgb, int w, int x0, int y0, int x1, int y1, uint32_t c, int alpha)
+{
+    int dx = abs(x1 - x0), dy = -abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, err = dx + dy, guard = 0;
+    for (;;) {
+        plot(rgb, w, x0, y0, c, alpha);
+        plot(rgb, w, x0, y0 + 1, c, alpha);
+        int e2 = 2 * err;
+        if ((x0 == x1 && y0 == y1) || ++guard > 4000) break;
+        if (e2 >= dy) err += dy, x0 += sx;
+        if (e2 <= dx) err += dx, y0 += sy;
+    }
+}
+
+static void draw_walk_ends(uint32_t *rgb, int w)
+{
+    uint32_t company = g_addrs->companies + (uint32_t)(int16_t)RD16(g_addrs->player) * g_addrs->company_size;
+    uint64_t now = host_time_us();
+    int slot;
+    for (slot = 0; slot < 4; slot++) {
+        uint32_t ped = g_addrs->peds + (M[company + COMPANY_SQUAD] + (uint32_t)slot) * PED_SIZE;
+        int32_t x = (int16_t)RD16(ped + PED_X), y = (int16_t)RD16(ped + PED_Y), mx, my, z;
+        int c[4][2], k, alpha;
+        double d;
+        if (!g_walk_end[slot].on) continue;
+        mx = g_walk_end[slot].cx * 256 + 128;
+        my = g_walk_end[slot].cy * 256 + 128;
+        if (x != g_walk_end[slot].lx || y != g_walk_end[slot].ly) {
+            g_walk_end[slot].lx = x, g_walk_end[slot].ly = y;
+            g_walk_end[slot].still_us = now;
+        }
+        d = sqrt((double)(x - mx) * (x - mx) + (double)(y - my) * (y - my));
+        if (d < WALK_END_NEAR || IS_IN_CAR(ped) || !PED_ON_MAP(ped) || (int16_t)RD16(ped + PED_HEALTH) <= 0 ||
+            now - g_walk_end[slot].still_us > WALK_END_STILL_US || now - g_walk_end[slot].since_us > WALK_END_MAX_US) {
+            g_walk_end[slot].on = 0;
+            continue;
+        }
+        /* the tile's four corners on its floor, a little inside it */
+        z = g_walk_end[slot].z;
+        world_to_frame(mx - 112, my - 112, z, &c[0][0], &c[0][1]);
+        world_to_frame(mx + 112, my - 112, z, &c[1][0], &c[1][1]);
+        world_to_frame(mx + 112, my + 112, z, &c[2][0], &c[2][1]);
+        world_to_frame(mx - 112, my + 112, z, &c[3][0], &c[3][1]);
+        alpha = 150 + (int)(70.0 * (0.5 + 0.5 * sin((double)(now % 1000000u) / 1e6 * 6.2832))); /* a slow pulse */
+        for (k = 0; k < 4; k++) line2(rgb, w, c[k][0], c[k][1], c[(k + 1) % 4][0], c[(k + 1) % 4][1], MARKER_COLOUR, alpha);
+    }
+}
+
 /* where the cars on a route stop: a marker there until they do */
 static void draw_drive_ends(uint32_t *rgb, int w)
 {
@@ -3866,6 +3954,7 @@ static void watch_move_orders(void)
                 g_last_target[slot][1] = RD16(ped + PED_TARGET + 2u);
                 follow_route(slot, ped);
             }
+            walk_end_set(slot, ped); /* the marker on the tile it will stop on */
             tx = RD16(ped + PED_TARGET);
             ty = RD16(ped + PED_TARGET + 2u);
         }
@@ -3974,6 +4063,7 @@ static int on_mission_tick(uint32_t addr)
         }
         memset(g_route, 0, sizeof g_route);
         memset(g_drive, 0, sizeof g_drive);
+        memset(g_walk_end, 0, sizeof g_walk_end);
         load_tile_types(); /* (they may differ from game to game) */
         if (getenv("SYND_ROUTES") != NULL && strcmp(getenv("SYND_ROUTES"), "off") == 0) g_routes_on = 0;
         g_view_on = 0;

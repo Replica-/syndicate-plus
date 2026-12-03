@@ -1,5 +1,43 @@
 # synd: Syndicate Plus 64bit
 
+| Day | Dusk | Night |
+|---|---|---|
+| ![A mission by day: HD textures, sun shadows](screenshots/4-mission-day.jpg) | ![The same place at dusk](screenshots/4-mission-dusk.jpg) | ![And at night, lit by its lamps](screenshots/4-mission-night.jpg) |
+
+| The main menu, with the company's summary | Team selection, with RELOAD ALL |
+|---|---|
+| ![The main menu](screenshots/7-main-menu-company.png) | ![Team selection](screenshots/8-team-selection.png) |
+
+## New in this version
+
+Everything below is added around the original game (which runs unchanged) and is described in more detail
+further down.
+
+- **Widescreen and zoom**: missions fill a wide window, the city to its right edge; the mouse wheel zooms out
+  to half size or in to 1.5x, and the view pans to the map's edges.  The menus fill a wide window too, with the
+  desk outpainted at the sides.
+- **Smooth motion**: the city is drawn by our own renderer on the GPU (Direct3D 11) at every frame shown, up to
+  60 a second, on a steady 12-tick game clock; scrolling is immediate (arrow keys, WASD or the screen's edges).
+- **Time of day**: day, dusk, dawn or night, by default each mission's own mood from its palette; lamps, car
+  headlights and tail lights, police lights, traffic lights, billboards, signs and muzzle flashes light the city.
+- **Sun shadows** traced per pixel on the GPU, from a sun that moves through the mission.
+- **HD textures**: an optional pack of 4x tiles and sprites with normal maps, seamless ground materials, rippling
+  water, grass, rubble and worn pavement.
+- **Fire and smoke** drawn by the GPU: flickering flames, rising smoke, sparks, flamer fire, glowing explosions.
+- **Squad routes**: move orders find a path round walls, over stairs and bridges (A*), and the squad's cars drive
+  over the roads in their lanes to where you click, stopping for traffic.
+- **Hold B to see inside buildings**; green markers where the agents go and the tile each will stop on; 1-4 (twice to centre the view);
+  double click for the speed drug; blood sprays; agents' hats in their company's colour.
+- **A better scanner**: more of the city, and with a scanner item the doors, criminals and armed people.
+- **Auto saves** after every mission, loaded at start; the company's funds, countries and completion on the main
+  menu and the Load/Save screen; automatic save names.
+- **Configure Company**: 26 colours and 40 logos in one-click grids, the colour kept in your saves.
+- **RELOAD ALL** in team selection, and an **Escape menu** in missions (time of day, HD, volumes, routes, abort).
+- **Pedestrians in their own colours** (hair, skin, clothes).
+- **Game selection screen**: Syndicate or American Revolt, from their box covers.
+- **Music from files** (MP3, OGG, FLAC or WAV) instead of the FM music, **video recording** (F12) and
+  **screenshots** (F11), and the `MINIGUN SQUAD` cheat.
+
 A static recompilation of the 1993 DOS game *Syndicate Plus* (Bullfrog's *Syndicate* with the *American Revolt*
 data disk) into a native 64-bit program for **Windows (x64)** and **macOS** (one universal app for Apple silicon
 and Intel Macs, macOS 11 or later).
@@ -122,7 +160,8 @@ at its own pace, and clicks go where they are seen. 1 to 4 select
 an agent as a click on its box does (the original looks at these keys only every few ticks and misses a short
 press); pressed twice within 0.4 s they also bring the view to that agent.  A double click on the city sets the
 selected agents' speed drug (adrenaline) to the top. A move order shows
-a green diamond on the floor where the agents go, shrinking and fading out in 0.6 s. The boxes of the selected
+a green diamond on the floor where the agents go, shrinking and fading out in 0.6 s, and each agent's tile where
+it will stop (its route's end) is outlined in pulsing green until it gets there. The boxes of the selected
 agents have a solid background instead of the checkerboard of orange and olive. A hit sprays blood out of the
 person hit, away from the shooter. Agents wear hats in the colour of their company, yours and the rival syndicates'
 (the original draws every hat in the red of the first colour).
