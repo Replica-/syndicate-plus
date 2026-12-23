@@ -123,19 +123,21 @@ static void write_bmp(const char *path, const uint32_t *pix, int w, int h)
 }
 
 /* the mission's menu: what the headless program can change (time of day with --gpu, the routes, HD) */
-static int g_opt_time, g_opt_routes = 1, g_opt_hd = 1;
+static int g_opt_time, g_opt_routes = 1, g_opt_hd = 1, g_opt_enemies = 1;
 
 int host_options(HostOption *o, int max)
 {
     static const char *const times[5] = {"MISSION", "DAY", "DUSK", "NIGHT", "DAWN"};
-    if (max < 3) return 0;
+    if (max < 4) return 0;
     snprintf(o[0].name, sizeof o[0].name, "TIME OF DAY");
     snprintf(o[0].value, sizeof o[0].value, "%s", times[g_opt_time % 5]);
     snprintf(o[1].name, sizeof o[1].name, "SQUAD ROUTES");
     snprintf(o[1].value, sizeof o[1].value, "%s", g_opt_routes ? "ON" : "OFF");
     snprintf(o[2].name, sizeof o[2].name, "HD TEXTURES");
     snprintf(o[2].value, sizeof o[2].value, "%s", g_opt_hd ? "ON" : "OFF");
-    return 3;
+    snprintf(o[3].name, sizeof o[3].name, "SMART ENEMIES");
+    snprintf(o[3].value, sizeof o[3].value, "%s", g_opt_enemies ? "ON" : "OFF");
+    return 4;
 }
 
 void host_option_step(int index, int dir)
@@ -151,6 +153,9 @@ void host_option_step(int index, int dir)
     } else if (index == 2) {
         g_opt_hd = !g_opt_hd;
         game_set_hd(g_opt_hd);
+    } else if (index == 3) {
+        g_opt_enemies = !g_opt_enemies;
+        game_set_smart_enemies(g_opt_enemies);
     }
 }
 
@@ -177,6 +182,9 @@ static uint32_t *g_gpu_pixels;
 /* --screenshot MS:FILE (with --gpu): the picture captured as the window's screenshots are, at MS */
 static uint32_t g_shot_ms;
 static const char *g_shot_file;
+/* --record-dir DIR: the game's RECORD button records into DIR (toggled at the next frame, host_present) */
+static const char *g_record_dir;
+static volatile int g_record_toggle;
 
 int host_city_gpu(void)
 {
@@ -319,6 +327,15 @@ static const uint32_t *gpu_picture(const uint32_t *pixels, int w, int h, int *ow
 void host_present(const uint32_t *pixels, int w, int h)
 {
     uint64_t now = host_time_us();
+    if (g_record_toggle) {
+        g_record_toggle = 0;
+        if (record_active()) {
+            record_stop();
+            fprintf(stderr, "video: %s\n", record_file());
+        } else if (!record_start(g_record_dir, 44100)) {
+            fprintf(stderr, "cannot record (is ffmpeg in the PATH?)\n");
+        }
+    }
     record_frame(pixels, w, h, now);
     if (g_dump_dir != NULL && now >= g_next_dump) {
         char path[1024];
@@ -360,6 +377,12 @@ static int load_pack(const char *path)
 
 void host_screenshot(void)
 {
+}
+
+int host_record(int toggle)
+{
+    if (toggle && g_record_dir != NULL) g_record_toggle = 1;
+    return record_active();
 }
 
 int host_display_timing(uint64_t *vblank_us, uint64_t *period_us)
@@ -455,6 +478,7 @@ int main(int argc, char **argv)
             g_ndumps++;
             i++;
         }
+        else if (!strcmp(a, "--record-dir")) g_record_dir = v, i++;
         else if (!strcmp(a, "--record")) {
             if (!record_start(v, 44100)) {
                 fprintf(stderr, "cannot record (is ffmpeg in the PATH?)\n");

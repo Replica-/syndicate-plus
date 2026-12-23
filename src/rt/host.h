@@ -47,6 +47,9 @@ void host_log(const char *line);
 int host_display_timing(uint64_t *vblank_us, uint64_t *period_us);
 /* a screenshot of the picture as it is shown, taken at the next one drawn (the window's: into Screenshots; else nothing) */
 void host_screenshot(void);
+/* the video recording: whether one is on; toggle: started or stopped (soon after: the window's into Videos, as F12
+ * does it); 0 when the platform cannot record */
+int host_record(int toggle);
 
 /* ---- the city on the GPU (optional) ----
  * In missions the core can hand the platform the city as a list of images to draw, at the display's resolution,

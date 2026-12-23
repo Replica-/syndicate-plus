@@ -199,7 +199,7 @@ static const char k_city_shader[] =
     "    c = lerp(c, c * 1.25 + float3(0.03, 0.025, 0.015), dry * 0.7);\n" /* dry, dusty */
     "    return c;\n"
     "}\n"
-    /* the pavement's wear: large grimy and worn stretches, and stains (oil, water) a slab or two across */
+    /* the pavement's wear: large grimy and worn stretches */
     /* grass tufts, scattered on the ground in world space (no pattern): roots in a grid of jittered cells (game
      * pixels), each tuft a few blades rising up the picture from its root, leaning, dark at the root, straw at the
      * tip; the root lowest on the picture (nearest) in front */
@@ -244,9 +244,6 @@ static const char k_city_shader[] =
     "    float g = fbm(w * 0.9 + 41.0), worn = fbm(w * 1.7 + 63.0);\n"
     "    c *= 0.88 + 0.22 * smoothstep(0.25, 0.75, g);\n" /* grimy (darker) to clean */
     "    c = lerp(c, c * float3(1.08, 1.05, 1.0) + 0.02, smoothstep(0.62, 0.8, worn) * 0.4);\n" /* worn, paler */
-    "    float s = fbm(w * 6.0 + 7.0);\n"
-    "    float stain = smoothstep(0.7, 0.78, s) * smoothstep(0.55, 0.7, fbm(w * 2.2 + 17.0));\n"
-    "    c = lerp(c, c * float3(0.5, 0.48, 0.47), stain * 0.6);\n" /* oil and water stains */
     "    return c;\n"
     "}\n"
     /* rubble on the dirt: in a grid of `cell` (materials' squares), a stone in some cells (`chance`), its size,

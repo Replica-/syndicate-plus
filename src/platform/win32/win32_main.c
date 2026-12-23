@@ -57,6 +57,7 @@
 #define SC_APP_FPS 0x10D0u
 #define SC_APP_TIME 0x1300u /* + 0x10 * time (0 the mission's own look, 1 day, 2 dusk, 3 night, 4 dawn) */
 #define SC_APP_ROUTES 0x10F0u
+#define SC_APP_ENEMIES 0x1070u
 #define SC_APP_HD 0x10A0u
 #define SC_APP_SHADOWS 0x10E0u
 #define SC_APP_MUSIC_VOL 0x1100u /* + 0x10 * step (0..4): off, 25%, 50%, 75%, 100% */
@@ -857,7 +858,7 @@ static void set_time(int t)
     if (g_ini[0]) WritePrivateProfileStringW(L"video", L"time", k_time_names[t], g_ini);
 }
 
-static int g_routes = 1, g_hd = 1, g_shadows = 1;
+static int g_routes = 1, g_hd = 1, g_shadows = 1, g_enemies = 1;
 
 static void toggle_shadows(void)
 {
@@ -883,6 +884,14 @@ static void toggle_routes(void)
     if (g_ini[0]) WritePrivateProfileStringW(L"game", L"routes", g_routes ? L"1" : L"0", g_ini);
 }
 
+
+static void toggle_enemies(void)
+{
+    g_enemies = !g_enemies;
+    game_set_smart_enemies(g_enemies);
+    CheckMenuItem(GetSystemMenu(g_hwnd, FALSE), SC_APP_ENEMIES, g_enemies ? MF_CHECKED : MF_UNCHECKED);
+    if (g_ini[0]) WritePrivateProfileStringW(L"game", L"smart_enemies", g_enemies ? L"1" : L"0", g_ini);
+}
 
 static void toggle_fps(void)
 {
@@ -955,6 +964,13 @@ static void toggle_record(void)
     update_title();
 }
 
+/* (the game's RECORD button, from the input's thread: toggled on the window's, as F12 does it) */
+int host_record(int toggle)
+{
+    if (toggle && g_hwnd != NULL) PostMessageW(g_hwnd, WM_SYSCOMMAND, SC_APP_RECORD, 0);
+    return record_active();
+}
+
 /* a screenshot: the picture as it is shown (the window's resolution, the city lit), taken from the next picture
  * drawn (save_capture) */
 
@@ -999,13 +1015,14 @@ static void save_capture(void)
 }
 
 /* ==== the options of the mission's menu (Escape): the window menu's, changed on the window's thread ======== */
-enum { OPT_TIME, OPT_SHADOWS, OPT_HD, OPT_FULL, OPT_FPS, OPT_MUSIC, OPT_SOUND, OPT_ROUTES, NB_OPTS };
+enum { OPT_TIME, OPT_SHADOWS, OPT_HD, OPT_FULL, OPT_FPS, OPT_MUSIC, OPT_SOUND, OPT_ROUTES, OPT_ENEMIES, NB_OPTS };
 
 
 int host_options(HostOption *o, int max)
 {
     static const char *const names[NB_OPTS] = {"TIME OF DAY", "SUN SHADOWS", "HD TEXTURES", "FULL SCREEN",
-                                               "FRAMES A SECOND", "MUSIC VOLUME", "SOUND VOLUME", "SQUAD ROUTES"};
+                                               "FRAMES A SECOND", "MUSIC VOLUME", "SOUND VOLUME", "SQUAD ROUTES",
+                                               "SMART ENEMIES"};
     static const char *const times[5] = {"MISSION", "DAY", "DUSK", "NIGHT", "DAWN"};
     int k, n = max < NB_OPTS ? max : NB_OPTS;
     for (k = 0; k < n; k++) {
@@ -1017,6 +1034,7 @@ int host_options(HostOption *o, int max)
         case OPT_MUSIC: snprintf(o[k].value, sizeof o[k].value, "%d%%", g_music_vol); break;
         case OPT_SOUND: snprintf(o[k].value, sizeof o[k].value, "%d%%", g_sound_vol); break;
         case OPT_ROUTES: snprintf(o[k].value, sizeof o[k].value, "%s", g_routes ? "ON" : "OFF"); break;
+        case OPT_ENEMIES: snprintf(o[k].value, sizeof o[k].value, "%s", g_enemies ? "ON" : "OFF"); break;
         case OPT_HD: snprintf(o[k].value, sizeof o[k].value, "%s", g_hd ? "ON" : "OFF"); break;
         case OPT_SHADOWS: snprintf(o[k].value, sizeof o[k].value, "%s", g_shadows ? "ON" : "OFF"); break;
         }
@@ -1038,6 +1056,7 @@ static void option_step(int index, int dir)
     case OPT_MUSIC: set_volumes((g_music_vol / 25 + 5 + dir) % 5 * 25, g_sound_vol); break;
     case OPT_SOUND: set_volumes(g_music_vol, (g_sound_vol / 25 + 5 + dir) % 5 * 25); break;
     case OPT_ROUTES: toggle_routes(); break;
+    case OPT_ENEMIES: toggle_enemies(); break;
     case OPT_HD: toggle_hd(); break;
     case OPT_SHADOWS: toggle_shadows(); break;
     default: break;
@@ -1078,6 +1097,7 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM w, LPARAM l)
         }
         {
             AppendMenuW(sm, MF_STRING | (g_routes ? MF_CHECKED : 0), SC_APP_ROUTES, L"Squad finds &routes (stairs, bridges)");
+            AppendMenuW(sm, MF_STRING | (g_enemies ? MF_CHECKED : 0), SC_APP_ENEMIES, L"Smart &enemies (they come round walls)");
         }
         AppendMenuW(sm, MF_STRING, SC_APP_RECORD, L"&Record video\tF12");
         AppendMenuW(sm, MF_STRING, SC_APP_SCREENSHOT, L"Scree&nshot\tF11");
@@ -1143,6 +1163,9 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM w, LPARAM l)
             return 0;
         case SC_APP_ROUTES:
             toggle_routes();
+            return 0;
+        case SC_APP_ENEMIES:
+            toggle_enemies();
             return 0;
         case SC_APP_HD:
             toggle_hd();
@@ -1286,6 +1309,8 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM w, LPARAM l)
         g_modal++;
         update_clip();
         MessageBoxW(h, g_fatal_text, APP_CAPTIONW, MB_OK | MB_ICONERROR);
+        record_stop(); /* a video being recorded is still finished */
+        record_wait();
         ExitProcess(3);
         return 0;
     case WM_DESTROY:
@@ -1542,6 +1567,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
         gpu_set_time(g_time);
         g_routes = GetPrivateProfileIntW(L"game", L"routes", 1, g_ini) != 0;
         game_set_routes(g_routes);
+        g_enemies = GetPrivateProfileIntW(L"game", L"smart_enemies", 1, g_ini) != 0;
+        game_set_smart_enemies(g_enemies);
         g_hd = GetPrivateProfileIntW(L"video", L"hd", 1, g_ini) != 0;
         game_set_hd(g_hd);
         g_shadows = GetPrivateProfileIntW(L"video", L"shadows", 1, g_ini) != 0;

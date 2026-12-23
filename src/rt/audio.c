@@ -688,6 +688,45 @@ static int16_t g_mix[MIX_MAX * 2];
 static int32_t g_mix32[MIX_MAX * 2];
 static int g_inited;
 
+/* the rain: hiss (noise, its lows and the very highs taken off) swelling a little, and patter (single drops) */
+static int g_rain_hold;    /* samples it goes on for */
+static double g_rain_gain; /* 0..1, fading */
+
+void audio_rain(void)
+{
+    g_rain_hold = host_audio_rate() / 3;
+}
+
+static void rain_mix(int32_t *out, int n, int rate, int volume)
+{
+    static uint32_t seed = 0x2545f491u;
+    static double lp[2], slow[2], drop, swell;
+    int i, c;
+    for (i = 0; i < n; i++) {
+        double target = g_rain_hold > 0 ? 1.0 : 0.0, step = 1.0 / rate; /* 1 s in and out */
+        if (g_rain_hold > 0) g_rain_hold--;
+        if (g_rain_gain < target) g_rain_gain = g_rain_gain + step > 1.0 ? 1.0 : g_rain_gain + step;
+        if (g_rain_gain > target) g_rain_gain = g_rain_gain - step < 0.0 ? 0.0 : g_rain_gain - step;
+        if (g_rain_gain <= 0.0) continue;
+        swell += 0.45 / rate;
+        if (swell > 6.283185) swell -= 6.283185;
+        for (c = 0; c < 2; c++) {
+            double x, v;
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            x = (int32_t)seed / 2147483648.0;
+            lp[c] += 0.45 * (x - lp[c]);
+            slow[c] += 0.06 * (lp[c] - slow[c]);
+            v = (lp[c] - slow[c]) * (1700.0 + 250.0 * sin(swell));
+            if (c == 0 && seed % (uint32_t)(rate / 45) == 0) drop = 900.0 + (seed >> 8) % 1400u;
+            v += drop * x;
+            out[i * 2 + c] += (int32_t)(v * g_rain_gain * volume / 100);
+        }
+        drop *= 0.992;
+    }
+}
+
 void audio_init(void)
 {
     if (!g_inited) {
@@ -766,6 +805,7 @@ void audio_poll(void)
             g_mix32[i * 2 + 1] = v;
         }
         music_mix(g_mix32, n, rate);
+        rain_mix(g_mix32, n, rate, sound_volume());
         for (i = 0; i < n * 2; i++)
             g_mix[i] = (int16_t)(g_mix32[i] > 32767 ? 32767 : g_mix32[i] < -32768 ? -32768 : g_mix32[i]);
         if (sb_step == 0 && g_sb.rate > 0) sb_step = g_sb.rate / rate;

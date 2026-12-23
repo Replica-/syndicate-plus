@@ -354,6 +354,21 @@ static void op_open(int create, int mode)
             }
         }
     }
+    /* a file this version writes in the original's place (a revolt's briefing), however the game opens it */
+    if (!create && f != NULL) {
+        char other[1024];
+        snprintf(other, sizeof other, "%s", host);
+        game_file_override(other, sizeof other);
+        if (strcmp(other, host) != 0) {
+            VFile *g = vfs_open(other, "rb");
+            if (g != NULL) {
+                vfs_close(f);
+                f = g;
+                cow = 0;
+                snprintf(host, sizeof host, "%s", other);
+            }
+        }
+    }
     rt_trace("dos %s \"%s\" -> %s", create ? "create" : "open", path, f ? host : "(not found)");
     if (f == NULL) {
         fail(2);

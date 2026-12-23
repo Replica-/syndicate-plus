@@ -273,7 +273,10 @@ static int level_of(int32_t z)
 /* the level near z where one can stand at x, y (the person's own, else one above or below) */
 static int stand_level(int x, int y, int32_t z)
 {
-    int l = level_of(z), d;
+    int l = level_of(z), d, up = z / 128;
+    /* on a ramp: a person goes up it from the height of the floor below to that of the floor above, all the while in
+     * its tile.  (Rounded down as on a floor, one part way up was taken for one on what is under the ramp.) */
+    if (z >= 0 && up < g_mz && is_slope(type_at(x, y, up)) && standable(x, y, up)) return up;
     for (d = 0; d <= 2; d++) {
         if (l - d >= 0 && standable(x, y, l - d)) return l - d;
         if (l + d < g_mz && standable(x, y, l + d)) return l + d;

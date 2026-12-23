@@ -126,6 +126,11 @@ typedef struct GameAddrs {
     /* the mission loop's drawing of the map's tiles into the game's own picture, after the tick's work (then come
      * what stands on them, the people, the cars, the trees ..., and the side panel) */
     uint32_t draw_tiles;
+    /* the world map: its test of whether a country may be briefed (al), and the country chosen on it (8 bits) */
+    uint32_t attackable;
+    uint32_t map_region;
+    /* the mission loop's step of the world (people, cars, shots), left out while the mission is paused */
+    uint32_t world_tick;
 } GameAddrs;
 
 static const GameAddrs k_addrs[] = {
@@ -134,37 +139,43 @@ static const GameAddrs k_addrs[] = {
      0x41d380u, 0x40e300u, 0x478110u, 0x40bec0u, 0x470000u, 0x47e790u, 0x44b46au, 0x445314u,
      0x408810u, 0x445304u, 0x450b50u, 0x443ef8u, 0x4086f0u, 0x4077e7u, 0xF4u, 0xECu, 0,
      0x427110u, 0x419530u, 0x420250u, 0x44ab60u, 0x450b28u, 0x426940u, 0x450b5au,
-     0x428350u, 0x428a60u, 0x4441a4u, 0x44a50du, 0x44539cu, 0x451be0u, 0x444d92u, 0x450b2eu, 0x450b36u, 0x44b060u, 0x450aa4u, 0x40df10u},
+     0x428350u, 0x428a60u, 0x4441a4u, 0x44a50du, 0x44539cu, 0x451be0u, 0x444d92u, 0x450b2eu, 0x450b36u, 0x44b060u, 0x450aa4u, 0x40df10u,
+     0x418d60u, 0x445030u, 0x419250u},
     {GAME_SYN_S, 0x427e70u, 0x417d80u, 0x428310u, 0x449168u,
      0x413e90u, 0x44bc94u, 0x417u, 0x44e30eu, 0x442f78u, 0x4453ecu, 0x449028u, 0x447f32u,
      0x41d2c0u, 0x40e2f0u, 0x478110u, 0x40beb0u, 0x470000u, 0x47e790u, 0x448c62u, 0x442b0cu,
      0x408810u, 0x442afcu, 0x44e348u, 0x441e10u, 0x4086f0u, 0x4077e7u, 0xF4u, 0xECu, 0,
      0x427030u, 0x419490u, 0x420190u, 0x448358u, 0x44e320u, 0x426860u, 0x44e352u,
-     0x428240u, 0x428950u, 0x4420bcu, 0x447d05u, 0x442b94u, 0x44f3d8u, 0x442592u, 0x44e326u, 0x44e32eu, 0x448858u, 0x44e29cu, 0x40df00u},
+     0x428240u, 0x428950u, 0x4420bcu, 0x447d05u, 0x442b94u, 0x44f3d8u, 0x442592u, 0x44e326u, 0x44e32eu, 0x448858u, 0x44e29cu, 0x40df00u,
+     0x418cc0u, 0x442830u, 0x4191b0u},
     {GAME_SYN_G, 0x427e70u, 0x417d80u, 0x428310u, 0x4491ccu,
      0x413e90u, 0x44bcf8u, 0x417u, 0x44e372u, 0x442fdcu, 0x445450u, 0x44908cu, 0x447f96u,
      0x41d2c0u, 0x40e2f0u, 0x478110u, 0x40beb0u, 0x470000u, 0x47e790u, 0x448cc6u, 0x442b70u,
      0x408810u, 0x442b60u, 0x44e3acu, 0x441e74u, 0x4086f0u, 0x4077e7u, 0xF4u, 0xECu, 0,
      0x427030u, 0x419490u, 0x420190u, 0x4483bcu, 0x44e384u, 0x426860u, 0x44e3b6u,
-     0x428240u, 0x428950u, 0x442120u, 0x447d69u, 0x442bf8u, 0x44f43cu, 0x4425f6u, 0x44e38au, 0x44e392u, 0x4488bcu, 0x44e300u, 0x40df00u},
+     0x428240u, 0x428950u, 0x442120u, 0x447d69u, 0x442bf8u, 0x44f43cu, 0x4425f6u, 0x44e38au, 0x44e392u, 0x4488bcu, 0x44e300u, 0x40df00u,
+     0x418cc0u, 0x442894u, 0x4191b0u},
     {GAME_AR, 0x4295f0u, 0x418e20u, 0x429ae0u, 0x460958u,
      0x414960u, 0x463c1cu, 0x42du, 0x463bfeu, 0x455750u, 0x457bc4u, 0x460818u, 0x45f686u,
      0x41e9c0u, 0x40e270u, 0x488110u, 0x40bbe0u, 0x480000u, 0x48e790u, 0x4603e8u, 0x4552dcu,
      0x408700u, 0x4552ccu, 0x4662b1u, 0x453e5cu, 0x4085e0u, 0x4076e9u, 0xECu, 0xF0u, 1,
      0x428690u, 0x41a550u, 0x4217c0u, 0x45faacu, 0x463c12u, 0x427ec0u, 0x4662beu,
-     0x429c30u, 0x42a190u, 0x45410cu, 0x45f459u, 0x45536cu, 0x467338u, 0x454d4eu, 0x463c14u, 0x466297u, 0x45ffacu, 0x463b88u, 0x40de90u},
+     0x429c30u, 0x42a190u, 0x45410cu, 0x45f459u, 0x45536cu, 0x467338u, 0x454d4eu, 0x463c14u, 0x466297u, 0x45ffacu, 0x463b88u, 0x40de90u,
+     0x419d80u, 0x454fecu, 0x41a270u},
     {GAME_AR_S, 0x429570u, 0x418dd0u, 0x429a60u, 0x45e048u,
      0x414910u, 0x46130cu, 0x42du, 0x4612eeu, 0x452e40u, 0x4552b4u, 0x45df08u, 0x45cd76u,
      0x41e940u, 0x40e280u, 0x488110u, 0x40bbf0u, 0x480000u, 0x48e790u, 0x45dad8u, 0x4529ccu,
      0x408700u, 0x4529bcu, 0x4639a1u, 0x451c9cu, 0x4085e0u, 0x4076e9u, 0xECu, 0xF0u, 1,
      0x428610u, 0x41a4f0u, 0x421740u, 0x45d19cu, 0x461302u, 0x427e40u, 0x4639aeu,
-     0x429bb0u, 0x42a110u, 0x451f4cu, 0x45cb49u, 0x452a5cu, 0x464a28u, 0x45243eu, 0x461304u, 0x463987u, 0x45d69cu, 0x461278u, 0x40dea0u},
+     0x429bb0u, 0x42a110u, 0x451f4cu, 0x45cb49u, 0x452a5cu, 0x464a28u, 0x45243eu, 0x461304u, 0x463987u, 0x45d69cu, 0x461278u, 0x40dea0u,
+     0x419d20u, 0x4526dcu, 0x41a210u},
     {GAME_AR_G, 0x429570u, 0x418dd0u, 0x429a60u, 0x45e0b0u,
      0x414910u, 0x461374u, 0x42du, 0x461356u, 0x452ea8u, 0x45531cu, 0x45df70u, 0x45cddeu,
      0x41e940u, 0x40e280u, 0x488110u, 0x40bbf0u, 0x480000u, 0x48e790u, 0x45db40u, 0x452a34u,
      0x408700u, 0x452a24u, 0x463a09u, 0x451d04u, 0x4085e0u, 0x4076e9u, 0xECu, 0xF0u, 1,
      0x428610u, 0x41a4f0u, 0x421740u, 0x45d204u, 0x46136au, 0x427e40u, 0x463a16u,
-     0x429bb0u, 0x42a110u, 0x451fb4u, 0x45cbb1u, 0x452ac4u, 0x464a90u, 0x4524a6u, 0x46136cu, 0x4639efu, 0x45d704u, 0x4612e0u, 0x40dea0u},
+     0x429bb0u, 0x42a110u, 0x451fb4u, 0x45cbb1u, 0x452ac4u, 0x464a90u, 0x4524a6u, 0x46136cu, 0x4639efu, 0x45d704u, 0x4612e0u, 0x40dea0u,
+     0x419d20u, 0x452744u, 0x41a210u},
 };
 
 static const GameAddrs *g_addrs; /* the running program's (NULL: the launcher, the intros) */
@@ -308,9 +319,12 @@ static void cheat_names(void);
 
 static int g_menu_screen; /* the menu screen up (SCREEN_*, from the last title drawn: the company on the menus) */
 
+static int g_on_map; /* the world map is up (until a screen draws its title) */
+
 static int on_world_map(uint32_t addr)
 {
     (void)addr;
+    g_on_map = 1;
     g_menu_screen = 0; /* (not a menu of the company's) */
     cheat_names();
     if (g_mission_over) {
@@ -482,7 +496,7 @@ static volatile uint64_t g_tick_us;   /* the last tick of a mission */
 static volatile int g_pan[4];         /* scroll keys held: left, right, up, down */
 static volatile int g_centre_slot;    /* 1-4: centre the view on that agent at the next tick */
 static uint64_t g_press_us[4];
-static uint8_t g_down[256], g_moved[256]; /* keys held; held keys that scroll in place of an arrow key */
+static uint8_t g_down[256];               /* keys held */
 
 static volatile int g_menu; /* the mission's menu (Escape) is open: the mission waits */
 static volatile int g_pick_active, g_pick_click; /* the choice of game is on screen (game_pick), a click on it */
@@ -546,12 +560,93 @@ static volatile uint32_t g_menu_key;
 static volatile int g_pass_esc; /* Abort mission: the game gets this Escape */
 #define SC_ESC 0x01u
 
+/* ---- this program's keys in a mission, changed on the KEYS page of the Escape menu and kept in the user's folder.
+ * Tactical pause stops the world: the mission's loop goes on (the view scrolls, the squad is chosen and given its
+ * orders, carried out when the key is pressed again).  Held keys see inside the buildings and scroll the view (the
+ * arrows always scroll).  The game gets none of them in a mission ---- */
+#define SC_SPACE 0x39u
+#define KEYS_FILE "keys.txt"
+enum { KEY_PAUSE, KEY_INSIDE, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, NB_KEYS };
+static const char *const k_key_labels[NB_KEYS] = {"PAUSE", "SEE INSIDE", "SCROLL UP", "SCROLL DOWN", "SCROLL LEFT",
+                                                  "SCROLL RIGHT"};
+static const uint32_t k_key_defaults[NB_KEYS] = {SC_SPACE, SC_B, SC_W, SC_S, SC_A, SC_D};
+static uint32_t g_key[NB_KEYS];
+static volatile int g_paused;
+static volatile int g_binding; /* the menu waits for a new key: the action's number + 1 */
+static int g_keys_page;        /* the menu shows its KEYS page */
+
+static void keys_file(int save)
+{
+    char path[1100];
+    FILE *f;
+    unsigned sc;
+    int k;
+    snprintf(path, sizeof path, "%s/%s", rt_user_dir, KEYS_FILE);
+    f = fopen(path, save ? "w" : "r");
+    if (f == NULL) return;
+    for (k = 0; k < NB_KEYS; k++) {
+        if (save) fprintf(f, "%x\n", (unsigned)g_key[k]);
+        else if (fscanf(f, "%x", &sc) != 1) break;
+        else if (sc != 0 && sc != 0x01u) g_key[k] = sc;
+    }
+    fclose(f);
+}
+
+/* the key `sc` for action `a`; an action that had it takes a's old one */
+static void key_bind(int a, uint32_t sc)
+{
+    int k;
+    for (k = 0; k < NB_KEYS; k++)
+        if (k != a && g_key[k] == sc) g_key[k] = g_key[a];
+    g_key[a] = sc;
+    keys_file(1);
+}
+
+/* a key's name, of its scancode (0xE000 for the extended keys) */
+static void key_name(uint32_t sc, char *out, size_t n)
+{
+    static const char *const names[0x3B] = {
+        NULL, "ESC", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=", "BACKSPACE", "TAB",
+        "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "[", "]", "ENTER", "CTRL",
+        "A", "S", "D", "F", "G", "H", "J", "K", "L", ";", "'", "`", "LEFT SHIFT", "\\",
+        "Z", "X", "C", "V", "B", "N", "M", ",", ".", "/", "RIGHT SHIFT", "KEYPAD *", "ALT", "SPACE", "CAPS LOCK"};
+    static const struct {
+        uint32_t sc;
+        const char *name;
+    } more[] = {{0x57, "F11"}, {0x58, "F12"}, {0xE048, "UP"}, {0xE050, "DOWN"}, {0xE04B, "LEFT"},
+                {0xE04D, "RIGHT"}, {0xE047, "HOME"}, {0xE04F, "END"}, {0xE049, "PAGE UP"}, {0xE051, "PAGE DOWN"},
+                {0xE052, "INSERT"}, {0xE053, "DELETE"}, {0xE01D, "RIGHT CTRL"}, {0xE038, "ALT GR"},
+                {0xE01C, "KEYPAD ENTER"}};
+    size_t i;
+    if (sc < 0x3Bu && names[sc] != NULL) {
+        snprintf(out, n, "%s", names[sc]);
+        return;
+    }
+    if (sc >= 0x3Bu && sc <= 0x44u) {
+        snprintf(out, n, "F%u", (unsigned)(sc - 0x3Au));
+        return;
+    }
+    for (i = 0; i < sizeof more / sizeof more[0]; i++)
+        if (more[i].sc == sc) {
+            snprintf(out, n, "%s", more[i].name);
+            return;
+        }
+    snprintf(out, n, "KEY %X", (unsigned)sc);
+}
+
 uint32_t game_key_filter(uint32_t sc, int down)
 {
     uint32_t k = sc & 0xFFu;
     int was_down;
     if (g_pick_active) { /* the choice of game has the keys */
         if (down) g_pick_key = sc;
+        return 0;
+    }
+    if (g_binding && g_menu) { /* the new key (Escape: as it was) */
+        if (down) {
+            if (sc != SC_ESC) key_bind(g_binding - 1, sc);
+            g_binding = 0;
+        }
         return 0;
     }
     if (k == SC_ESC && !(sc & 0xE000u)) {
@@ -569,6 +664,23 @@ uint32_t game_key_filter(uint32_t sc, int down)
     if (g_menu) {
         if (down) g_menu_key = sc;
         return 0;
+    }
+    {
+        static uint8_t held[NB_KEYS]; /* pressed in a mission: the game gets neither its press nor release */
+        int a;
+        for (a = 0; a < NB_KEYS; a++) {
+            /* (Ctrl with a key is that shortcut: Ctrl+D, L, N) */
+            if (sc != g_key[a] || !(held[a] || (down && in_mission() && !g_down[SC_CTRL]))) continue;
+            if (a == KEY_PAUSE) {
+                if (down && !held[a]) g_paused = !g_paused;
+            } else if (a == KEY_INSIDE) {
+                g_see_inside = down;
+            } else {
+                g_pan[a == KEY_LEFT ? 0 : a == KEY_RIGHT ? 1 : a == KEY_UP ? 2 : 3] = down;
+            }
+            held[a] = (uint8_t)(down != 0);
+            return 0;
+        }
     }
     if (sc & 0xE000u) {
         /* the arrows (extended keys): this program's view too */
@@ -624,26 +736,6 @@ uint32_t game_key_filter(uint32_t sc, int down)
     if (g_editor && in_mission() && (k == SC_G || k == SC_L || k == SC_C || k == SC_LBRACKET || k == SC_RBRACKET)) {
         if (down && !was_down) g_edit_key = (int)k;
         return 0;
-    }
-    /* B held in a mission: the buildings are seen inside (the game does not get it) */
-    if (k == SC_B) {
-        static uint8_t held;
-        if (down && !was_down) held = (uint8_t)in_mission();
-        if (held) {
-            if (!down) held = 0;
-            g_see_inside = down && held;
-            return 0;
-        }
-    }
-    /* W, A, S, D and the arrows scroll this program's view (a key pressed in a mission does until it is released);
-     * the game does not get them */
-    if (k == SC_W || k == SC_A || k == SC_S || k == SC_D) {
-        if (down && !was_down) g_moved[k] = (uint8_t)in_mission();
-        if (g_moved[k]) {
-            if (!down) g_moved[k] = 0;
-            g_pan[k == SC_A ? 0 : k == SC_D ? 1 : k == SC_W ? 2 : 3] = down;
-            return 0;
-        }
     }
     return sc;
 }
@@ -902,7 +994,8 @@ static void centre_on_agent(int slot)
 #define VIEW_LEFT 128         /* the map's part of the frame: right of the side panel */
 #define MARKER_US 600000u
 
-static uint16_t g_last_target[4][2];
+#define NB_ROUTES (4 + 64) /* the squad's boxes, then the companies' agents by number */
+static uint16_t g_last_target[NB_ROUTES][2];
 static int32_t g_marker[3];           /* x, y, z of the last move order */
 static uint64_t g_marker_us;          /* when it was given (0: none) */
 
@@ -1203,6 +1296,7 @@ static void draw_drops(uint32_t *rgb, int w)
     uint64_t now = host_time_us();
     int elapsed = g_drops_us ? (int)((now - g_drops_us) / 1000u) : 0, i;
     if (elapsed > 100) elapsed = 100;
+    if (g_paused) elapsed = 0;
     g_drops_us = now;
     for (i = 0; i < NB_DROPS; i++) {
         Drop *d = &g_drops[i];
@@ -2328,7 +2422,7 @@ static void debug_info(uint32_t *rgb, int w)
  * of runs: a count of pixels that follow, a negative one of see-through ones, 0 the end of a row), twice its size,
  * its greens ---- */
 #define MENU_W 500
-#define MENU_ROW 30
+#define MENU_ROW 28
 #define MENU_SCALE 2
 #define MENU_BAR 0x144904u
 #define MENU_BAR_SEL 0x1E6A0Au
@@ -2443,6 +2537,7 @@ static volatile int g_menu_click, g_menu_buttons, g_menu_hold;
 static int g_abort;
 
 static int reload_clicked(void);
+static int record_clicked(void);
 
 int game_mouse_buttons(int buttons)
 {
@@ -2470,7 +2565,7 @@ int game_mouse_buttons(int buttons)
         g_menu_hold = 1; /* the click is not the game's */
         return 1;
     }
-    if (pressed && g_addrs != NULL && reload_clicked()) {
+    if (pressed && g_addrs != NULL && (reload_clicked() || record_clicked())) {
         g_menu_hold = 1; /* the click is not the game's */
         return 1;
     }
@@ -2491,6 +2586,8 @@ int game_mouse_buttons(int buttons)
 
 static void menu_close(void)
 {
+    g_binding = 0;
+    g_keys_page = 0;
     g_menu = 0;
     g_menu_hold = g_menu_buttons != 0; /* the click that closed it is not the game's */
 }
@@ -2645,11 +2742,336 @@ static void mission_title(char *region, size_t rn, char *line, size_t ln)
     }
 }
 
+/* ==== revolts ===============================================================================================
+ * A country of the player's whose unrest is at its most (the game's own test: owner the player, unrest 0xff) is
+ * lost: it goes back to the company that held it before (the map in that company's colour, no tax), and cannot be
+ * reclaimed for REVOLT_WAIT_S seconds of real time; then it is won back by a mission.  The game would have the region's mission again; instead it is one of the game's levels
+ * whose objective is to kill (or persuade) every enemy agent, chosen by how strong the player is: the share of the
+ * countries held and of the research done.  The levels are ordered by their enemy agents (4 to 56); in the
+ * mission the enemy agents' health is raised with the research too.  Winning calms the country as the game does. */
+#define COUNTRY_UNREST 0u   /* (16 bits) 0xff: in revolt */
+#define REGION_MISSION 0x11u
+#define UNREST_REVOLT 0xFFu
+#define UNREST_LOST 0xFEu /* a lost one's: still REBELLIOUS, but without the game's flashing in the player's colour */
+#define NB_COUNTRIES 50
+#define COUNTRY_SIZE 10u
+#define COUNTRY_OWNER 2u        /* (8 bits) the company holding it */
+
+static int player_index(void);
+/* a byte of the country's record the game leaves alone (so it is in the saves): bits 0..2 the company that held it
+ * before the player, bit 3 lost to a revolt */
+#define COUNTRY_STATE 5u
+#define STATE_REVOLT 8u
+#define REVOLT_WAIT_S (2 * 24 * 3600)
+/* when each country's wait is over, by the PC's clock (in the user's folder: it runs with the program closed) */
+#define REVOLT_WAIT_FILE "revolt_wait.txt"
+static long long g_wait_until[NB_COUNTRIES];
+static int g_waits_loaded;
+
+static void waits_file(int save)
+{
+    char path[1024];
+    FILE *f;
+    int r;
+    snprintf(path, sizeof path, "%s/%s", rt_user_dir, REVOLT_WAIT_FILE);
+    f = fopen(path, save ? "w" : "r");
+    if (f == NULL) return;
+    for (r = 0; r < NB_COUNTRIES; r++) {
+        if (save) fprintf(f, "%lld\n", g_wait_until[r]);
+        else if (fscanf(f, "%lld", &g_wait_until[r]) != 1) break;
+    }
+    fclose(f);
+}
+
+static void waits_load(void)
+{
+    if (!g_waits_loaded) waits_file(0);
+    g_waits_loaded = 1;
+}
+
+static const uint8_t k_revolt_syn[] = {15, 18, 22, 48, 2, 9, 42, 28, 37};     /* 4 8 16 16 32 32 32 40 56 foes */
+static const uint8_t k_revolt_ar[] = {15, 18, 22, 48, 2, 9, 28, 36, 37};      /* 4 8 16 16 32 32 40 56 56 */
+static uint8_t g_region_mission[2][NB_REGIONS]; /* the game's own missions (0: not seen yet) */
+
+static int in_revolt(int r)
+{
+    uint32_t c = g_addrs->countries + (uint32_t)r * COUNTRY_SIZE;
+    return (M[c + COUNTRY_STATE] & STATE_REVOLT) != 0 && M[c + COUNTRY_OWNER] != player_index();
+}
+
+/* seconds before country `r`, lost to a revolt, may be reclaimed (0: it may, or it has not revolted) */
+static int revolt_wait(int r)
+{
+    long long left;
+    if (r >= NB_COUNTRIES || !in_revolt(r)) return 0;
+    waits_load();
+    left = g_wait_until[r] - (long long)time(NULL);
+    if (left <= 0) return 0;
+    return left > REVOLT_WAIT_S ? REVOLT_WAIT_S : (int)left;
+}
+
+/* every world map frame: the countries newly in revolt lost */
+static void revolt_states(void)
+{
+    int r, me = player_index();
+    for (r = 0; r < NB_COUNTRIES; r++) {
+        uint32_t c = g_addrs->countries + (uint32_t)r * COUNTRY_SIZE;
+        int state = M[c + COUNTRY_STATE], owner = M[c + COUNTRY_OWNER], unrest = RD16(c + COUNTRY_UNREST);
+        if (owner == me && unrest == UNREST_REVOLT) {
+            int before = state & 7;
+            if (before == me || (state == 0 && before == 0)) before = 1 + r % 7; /* (held since before this) */
+            M[c + COUNTRY_OWNER] = (uint8_t)before;
+            WR16(c + COUNTRY_UNREST, UNREST_LOST);
+            M[c + COUNTRY_STATE] = (uint8_t)(before | STATE_REVOLT);
+            waits_load();
+            g_wait_until[r] = (long long)time(NULL) + REVOLT_WAIT_S;
+            waits_file(1);
+            rt_log("revolt: country %d lost to company %d", r, before);
+        } else if (owner == me) {
+            M[c + COUNTRY_STATE] = (uint8_t)(state & 7); /* reclaimed */
+        } else if ((state & STATE_REVOLT) == 0 || unrest == 0) { /* (unrest 0: a new game) */
+            M[c + COUNTRY_STATE] = (uint8_t)(owner & 7);
+        } else {
+            /* (the game calms the others' countries day by day: this one stays in revolt) */
+            WR16(c + COUNTRY_UNREST, UNREST_LOST);
+        }
+    }
+}
+
+/* how far the research has come, 0..100: of the mods and weapons there are, those done beyond what a new game
+ * already has (RESEARCH_AT_START of them).  (An entry not yet open holds 0xffff, a weapon that is not 0xfe.) */
+#define RESEARCH_AT_START 11
+static int tech_level(void)
+{
+    int i, done = 0, all = 18;
+    for (i = 0; i < 18; i++)
+        if (RD16(g_addrs->mod_research + (uint32_t)i * MOD_RESEARCH_SIZE + 8u) == RESEARCH_DONE) done++;
+    for (i = 0; i < NB_WEAPONS; i++) {
+        uint32_t e = g_addrs->weapon_research + (uint32_t)i * WEAPON_RESEARCH_SIZE;
+        if (M[e] == 0xFE) continue;
+        all++;
+        if (RD16(e + 0x11u) == RESEARCH_DONE) done++;
+    }
+    done = done > RESEARCH_AT_START ? done - RESEARCH_AT_START : 0;
+    return done * 100 / (all - RESEARCH_AT_START);
+}
+
+/* every world map frame: the regions in revolt given their mission, the others the game's own */
+static void revolt_missions(void)
+{
+    const uint8_t *pool = g_addrs->ar ? k_revolt_ar : k_revolt_syn;
+    int n = g_addrs->ar ? (int)sizeof k_revolt_ar : (int)sizeof k_revolt_syn;
+    uint8_t *own = g_region_mission[g_addrs->ar ? 1 : 0];
+    int r, held = 0, tech = -1;
+    revolt_states();
+    for (r = 0; r < NB_COUNTRIES; r++)
+        if (M[g_addrs->countries + (uint32_t)r * COUNTRY_SIZE + COUNTRY_OWNER] == player_index()) held++;
+    for (r = 0; r < NB_REGIONS; r++) {
+        uint32_t m = g_addrs->regions + (uint32_t)r * REGION_SIZE + REGION_MISSION;
+        int want, k, score;
+        if (own[r] == 0) own[r] = M[m];
+        if (own[r] == 0) continue;
+        want = own[r];
+        if (in_revolt(r)) {
+            if (tech < 0) tech = tech_level();
+            score = (held * 100 / NB_COUNTRIES * 65 + tech * 35) / 100; /* 0..100 */
+            /* (one level either side by the region, so two revolts are not always the same place) */
+            k = (score * (n - 1) + 50) / 100 + r % 3 - 1;
+            k = k < 0 ? 0 : k >= n ? n - 1 : k;
+            if (pool[k] == own[r]) k = k > 0 ? k - 1 : k + 1;
+            want = pool[k];
+        }
+        /* the selected region's mission number was taken from the table as it was chosen: kept in step */
+        if (r == M[g_addrs->region] && RD16(g_addrs->mission) == M[m] && M[m] != want)
+            WR16(g_addrs->mission, (uint16_t)want);
+        else if (r == M[g_addrs->region] && want != own[r] && RD16(g_addrs->mission) == own[r])
+            WR16(g_addrs->mission, (uint16_t)want);
+        if (M[m] != want) {
+            M[m] = (uint8_t)want;
+            rt_log("region %d: mission %d (%s; %d countries held)", r, want, want != own[r] ? "revolt" : "its own", held);
+        }
+    }
+}
+
+/* a revolt's mission starting: the enemy agents tougher, up to twice the health with all the research done */
+static void revolt_toughen(void)
+{
+    int r = M[g_addrs->region], i, tech, n = 0;
+    if (r >= NB_REGIONS || !in_revolt(r)) return;
+    tech = tech_level();
+    for (i = 8; i < NB_PEDS; i++) { /* (the first 8 are the player's side) */
+        uint32_t p = g_addrs->peds + (uint32_t)i * PED_SIZE;
+        int h = (int16_t)RD16(p + PED_HEALTH);
+        if (PED_KIND(p) != 2 || h <= 0) continue;
+        WR16(p + PED_HEALTH, (uint16_t)(h + h * tech / 100));
+        n++;
+    }
+    rt_log("revolt: %d enemy agents, research %d%%", n, tech);
+}
+
+/* The briefing of a revolt (MISSnn.DAT, plain text): the level's own prices, the words about the rebellion.  The
+ * file is the prices of the information (one a line), "|", those of the map, "|", the briefing, then "|" and a text
+ * for each price of information.  English only (MISS101 and up are the other languages'). */
+static const uint8_t k_foes_syn[] = {4, 8, 16, 16, 32, 32, 32, 40, 56}; /* k_revolt_syn's enemy agents */
+static const uint8_t k_foes_ar[] = {4, 8, 16, 16, 32, 32, 40, 56, 56};
+
+/* `text` added to `out`, its paragraphs broken into lines as the game's own briefings are */
+static void brief_add(char *out, size_t cap, size_t *len, const char *text)
+{
+    size_t col = 0;
+    while (*text != '\0' && *len + 2 < cap) {
+        size_t word = strcspn(text, " \n");
+        if (word > 0) {
+            if (col > 0 && col + 1 + word > 118) out[(*len)++] = '\n', col = 0;
+            else if (col > 0) out[(*len)++] = ' ', col++;
+            if (*len + word + 1 >= cap) break;
+            memcpy(out + *len, text, word);
+            *len += word, col += word, text += word;
+        }
+        if (*text == '\n') out[(*len)++] = '\n', col = 0, text++;
+        else if (*text == ' ') text++;
+    }
+    out[*len] = '\0';
+}
+
+/* a file being opened for reading: a revolt's briefing is written to the user's folder and opened instead */
+void game_file_override(char *host, size_t cap)
+{
+    const uint8_t *pool, *foes;
+    const char *name = host;
+    char region[40], line[40], head[256], text[1000], out[4096], path[1100];
+    size_t k, len, got;
+    int mission, n, i, prices = 0, bars = 0, count = 0;
+    FILE *f;
+    VFile *v;
+    for (k = 0; host[k]; k++)
+        if (host[k] == '/' || host[k] == '\\') name = host + k + 1;
+    if (g_addrs == NULL || toupper((unsigned char)name[0]) != 'M' || toupper((unsigned char)name[1]) != 'I' ||
+        toupper((unsigned char)name[2]) != 'S' || toupper((unsigned char)name[3]) != 'S')
+        return;
+    mission = atoi(name + 4);
+    if (mission < 1 || mission > 99 || mission != (int)RD16(g_addrs->mission)) return;
+    if (M[g_addrs->region] >= NB_REGIONS || !in_revolt(M[g_addrs->region])) return;
+    pool = g_addrs->ar ? k_revolt_ar : k_revolt_syn;
+    foes = g_addrs->ar ? k_foes_ar : k_foes_syn;
+    n = g_addrs->ar ? (int)sizeof k_revolt_ar : (int)sizeof k_revolt_syn;
+    for (i = 0; i < n; i++)
+        if (pool[i] == mission) count = foes[i];
+    if (count == 0) return;
+
+    /* the level's prices: everything up to the second "|" line */
+    v = vfs_open(host, "rb");
+    if (v == NULL) return;
+    got = vfs_read(v, head, sizeof head - 1);
+    vfs_close(v);
+    for (len = 0; len < got && bars < 2; len++) {
+        if (head[len] == '|') bars++;
+        if (head[len] == '\n' && bars == 0 && len > 0 && head[len - 1] != '|') prices++;
+    }
+    if (bars < 2) return;
+    if (len < got && head[len] == '\r') len++;
+    if (len < got && head[len] == '\n') len++;
+    memcpy(out, head, len);
+    out[len] = '\0';
+
+    mission_title(region, sizeof region, line, sizeof line);
+    snprintf(text, sizeof text,
+             "REVOLT IN %s.\n\nCOMBAT SWEEP.\n\n"
+             "THE PEOPLE OF %s HAVE HAD ENOUGH OF OUR TAXES AND RISEN IN REVOLT. ENEMY SYNDICATES HAVE SENT AGENTS IN "
+             "TO ARM THE REBELS AND TAKE THE TERRITORY FOR THEMSELVES.\n\n"
+             "YOUR SQUAD IS TO SWEEP THE CITY AND ELIMINATE EVERY ENEMY AGENT. WITHOUT THEM THE REBELLION WILL "
+             "COLLAPSE AND THE TERRITORY WILL BE OURS AGAIN.\n\n"
+             "NOTE: HIGH TAXES CARRY A PENALTY. A TERRITORY IN REVOLT CANNOT BE RECLAIMED FOR AT LEAST TWO DAYS.\n\n",
+             region, region);
+    brief_add(out, sizeof out, &len, text);
+    for (i = 0; i < prices; i++) {
+        switch (i % 4) {
+        case 0:
+            snprintf(text, sizeof text,
+                     "|\nENEMY UPDATE:\n\nOUR INFORMERS COUNT %d ENEMY AGENTS BACKING THE REBELS.\n\n", count);
+            break;
+        case 1:
+            snprintf(text, sizeof text,
+                     "|\nCIVIL UPDATE:\n\nCROWDS ARE ON THE STREETS AND OUR OFFICES HAVE BEEN WRECKED. A LOWER TAX RATE "
+                     "AFTERWARDS SHOULD KEEP THE PEOPLE QUIET.\n\n");
+            break;
+        case 2:
+            snprintf(text, sizeof text,
+                     "|\nDEFENCE UPDATE:\n\nTHE LOCAL POLICE HAVE FAILED TO RESTORE ORDER AND WILL NOT HELP YOU. EXPECT "
+                     "THEM TO OPEN FIRE ON ANY AGENT CARRYING A WEAPON.\n\n");
+            break;
+        default:
+            snprintf(text, sizeof text, "|\nTACTICS:\n\n%s\n\n",
+                     count <= 8 ? "THE REBELS' BACKERS ARE FEW. KEEP YOUR AGENTS TOGETHER AND HUNT THEM DOWN."
+                                : "THIS IS A LARGE FORCE. SEND A FULL SQUAD WITH YOUR BEST WEAPONS AND MEDIKITS, AND "
+                                  "DO NOT LET THEM SURROUND YOU.");
+            break;
+        }
+        brief_add(out, sizeof out, &len, text);
+    }
+
+    snprintf(path, sizeof path, "%s/revolt_brief.dat", rt_user_dir);
+    f = fopen(path, "wb");
+    if (f == NULL) return;
+    got = fwrite(out, 1, len, f);
+    if (fclose(f) != 0 || got != len) return;
+    rt_log("revolt: briefing for %s (mission %d)", region, mission);
+    snprintf(host, cap, "%s", path);
+}
+
+/* ==== rain ==================================================================================================
+ * Now and then a mission starts in the rain (one in five; SYND_RAIN=on: every one, off: none): thin slanted
+ * streaks over the city, small splashes, and its sound (rt's audio_rain). */
+#define RAIN_CHANCE 20
+#define RAIN_COLOUR 0xc4d2e6u
+static int g_rain;
+
+static void rain_mission_start(void)
+{
+    const char *e = getenv("SYND_RAIN");
+    uint32_t h = (uint32_t)(host_time_us() / 1000u) * 2654435761u;
+    g_rain = e != NULL && strcmp(e, "on") == 0 ? 1 : e != NULL && strcmp(e, "off") == 0 ? 0
+             : (int)((h >> 16) % 100u) < RAIN_CHANCE;
+    if (g_rain) rt_log("mission: it rains");
+}
+
+static uint32_t rain_hash(uint32_t v)
+{
+    v = (v ^ (v >> 16)) * 0x45d9f3bu;
+    v = (v ^ (v >> 16)) * 0x45d9f3bu;
+    return v ^ (v >> 16);
+}
+
+static void draw_rain(uint32_t *rgb, int w)
+{
+    uint32_t ms = (uint32_t)(host_time_us() / 1000u);
+    int i, k, drops = w * 480 / 1100, splashes = w / 8, height = 480 + 24;
+    if (!g_rain) return;
+    audio_rain(); /* (heard while it is drawn) */
+    for (i = 0; i < drops; i++) {
+        uint32_t h = rain_hash((uint32_t)i + 1u);
+        int speed = 620 + (int)(h % 260u), len = 5 + (int)((h >> 9) % 5u), alpha = 45 + (int)((h >> 13) % 50u);
+        int fall = (int)(((uint64_t)ms * (uint32_t)speed / 1000u + (h >> 5)) % (uint32_t)height);
+        int x = (int)((h >> 11) % (uint32_t)w) - fall / 5, y = fall - 12;
+        x = ((x % w) + w) % w;
+        for (k = 0; k < len; k++) plot(rgb, w, x - k / 4, y + k, RAIN_COLOUR, alpha * (k + 2) / (len + 1));
+    }
+    for (i = 0; i < splashes; i++) { /* each lives 220 ms where it fell, then falls elsewhere */
+        uint32_t t = ms + (uint32_t)i * 37u, age = t % 220u;
+        uint32_t h = rain_hash((uint32_t)i * 977u + t / 220u);
+        int x = (int)(h % (uint32_t)w), y = (int)((h >> 12) % 480u), d = 1 + (int)(age / 90u);
+        int alpha = 90 - (int)age * 90 / 220;
+        plot(rgb, w, x - d, y, RAIN_COLOUR, alpha);
+        plot(rgb, w, x + d, y, RAIN_COLOUR, alpha);
+        if (age < 70u) plot(rgb, w, x, y - 1, RAIN_COLOUR, alpha);
+    }
+}
+
 /* drawn over the mission, its keys and clicks acted on (game thread) */
 static void mission_menu(uint32_t *rgb, int w)
 {
     HostOption opts[MAX_OPTIONS];
-    int nopt = host_options(opts, MAX_OPTIONS), n = nopt + 2, i, mx, my, key = (int)g_menu_key, act = 0, dir = 1;
+    int nopt = host_options(opts, MAX_OPTIONS), n = g_keys_page ? NB_KEYS + 1 : nopt + 3, i, mx, my, key = (int)g_menu_key, act = 0, dir = 1;
     int left, top, right, bottom, cx = (VIEW_LEFT + w) / 2;
     g_menu_key = 0;
     if (!g_font_loaded) load_menu_font();
@@ -2664,8 +3086,14 @@ static void mission_menu(uint32_t *rgb, int w)
     if (key == 0x4B + 0xE000 || key == 0x4B) act = 1, dir = -1;
     if (key == 0x4D + 0xE000 || key == 0x4D || key == 0x1C || key == 0x1C + 0xE000) act = 1;
     if (key == SC_ESC) {
-        menu_close();
-        return;
+        if (!g_keys_page) {
+            menu_close();
+            return;
+        }
+        g_keys_page = 0; /* back from the KEYS page */
+        g_binding = 0;
+        n = nopt + 3;
+        g_menu_sel = n - 2;
     }
     /* the pointer: over an item it is the one chosen, a click acts on it */
     canvas_mouse(&mx, &my);
@@ -2679,19 +3107,38 @@ static void mission_menu(uint32_t *rgb, int w)
         g_menu_my = my;
     }
     g_menu_click = 0;
-    if (act) {
+    if (act && g_keys_page) {
+        if (g_menu_sel < NB_KEYS) {
+            /* Enter or a click (not left or right, which would have the next arrow taken for the key) */
+            g_binding = key != 0x4B && key != 0x4B + 0xE000 && key != 0x4D && key != 0x4D + 0xE000 ? g_menu_sel + 1 : 0;
+        } else {
+            g_keys_page = 0;
+            g_binding = 0;
+            g_menu_sel = nopt + 1;
+        }
+    } else if (act) {
         if (g_menu_sel == 0) {
             menu_close();
             return;
         }
-        if (g_menu_sel == n - 1) {
+        if (g_menu_sel == n - 2) {
+            g_keys_page = 1;
+            g_menu_sel = 0;
+        } else if (g_menu_sel == n - 1) {
             g_abort = 1; /* the game gets an Escape at its next tick */
+            g_paused = 0;
             menu_close();
             return;
+        } else {
+            host_option_step(g_menu_sel - 1, dir);
+            nopt = host_options(opts, MAX_OPTIONS);
         }
-        host_option_step(g_menu_sel - 1, dir);
-        nopt = host_options(opts, MAX_OPTIONS);
     }
+    /* (the page may have changed) */
+    n = g_keys_page ? NB_KEYS + 1 : nopt + 3;
+    top = 240 - (n * MENU_ROW + MENU_HEAD + 20) / 2;
+    if (top < VIEW_TOP + 4) top = VIEW_TOP + 4;
+    bottom = top + n * MENU_ROW + MENU_HEAD + 20;
     /* the panel: dark green, a green frame, the title, a bar for each item */
     for (i = top; i < bottom; i++) {
         int x;
@@ -2712,19 +3159,34 @@ static void mission_menu(uint32_t *rgb, int w)
     {
         char region[40], line[40];
         mission_title(region, sizeof region, line, sizeof line);
+        if (g_keys_page) {
+            snprintf(region, sizeof region, "KEYS");
+            snprintf(line, sizeof line, "ESC GOES BACK");
+        }
         menu_text(rgb, w, cx - menu_text_width(region) / 2, top + 14, region, MENU_BRIGHT);
         menu_text(rgb, w, cx - menu_text_width(line) / 2, top + 40, line, MENU_TEXT);
     }
     for (i = 0; i < n; i++) {
         int y = top + MENU_HEAD + i * MENU_ROW, x, yy, sel = i == g_menu_sel;
-        const char *name = i == 0 ? "RESUME" : i == n - 1 ? "ABORT MISSION" : opts[i - 1].name;
+        const char *name = g_keys_page ? (i < NB_KEYS ? k_key_labels[i] : "BACK")
+                           : i == 0     ? "RESUME"
+                           : i == n - 1 ? "ABORT MISSION"
+                           : i == n - 2 ? "KEYS"
+                                        : opts[i - 1].name;
         for (yy = y; yy < y + MENU_ROW - 6; yy++)
             for (x = left + 16; x < right - 16; x++) plot_any(rgb, w, x, yy, sel ? MENU_BAR_SEL : MENU_BAR);
         for (yy = y + 7; yy < y + 17; yy++)
             for (x = left + 26; x < left + 36; x++) plot_any(rgb, w, x, yy, MENU_BRIGHT);
         menu_text(rgb, w, left + 48, y + 5, name, sel ? MENU_SEL_TEXT : MENU_TEXT);
-        if (i > 0 && i < n - 1) {
-            const char *v = opts[i - 1].value;
+        if (g_keys_page ? i < NB_KEYS : i > 0 && i < n - 2) {
+            char key_is[32];
+            const char *v = key_is;
+            if (!g_keys_page)
+                v = opts[i - 1].value;
+            else if (g_binding == i + 1)
+                snprintf(key_is, sizeof key_is, "PRESS A KEY");
+            else
+                key_name(g_key[i], key_is, sizeof key_is);
             menu_text(rgb, w, right - 28 - menu_text_width(v), y + 5, v, sel ? MENU_SEL_TEXT : MENU_BRIGHT);
         }
     }
@@ -3141,6 +3603,76 @@ static void team_reload_button(uint32_t *pic)
     g_reload_shown_us = host_time_us();
 }
 
+/* the main menu: RECORD in its bottom right corner, a video of the game started (STOP and a red light while it
+ * records: from then on, in the missions too, until it is clicked again or the game ends; host_record) */
+#define REC_X0 254
+#define REC_X1 310
+#define REC_Y0 180
+#define REC_Y1 192
+#define REC_RED 0xFF2020u
+static uint64_t g_rec_shown_us; /* the button was drawn (the screen is up) */
+
+static int over_record(void)
+{
+    int x, y;
+    menu_mouse(&x, &y);
+    return x >= REC_X0 && x < REC_X1 && y >= REC_Y0 && y < REC_Y1;
+}
+
+/* a click on RECORD (the input's thread) */
+static int record_clicked(void)
+{
+    if (in_mission() || g_menu_screen != SCREEN_MAIN || host_time_us() - g_rec_shown_us > 300000u || !over_record())
+        return 0;
+    host_record(1);
+    return 1;
+}
+
+static void record_button(uint32_t *pic)
+{
+    int on = host_record(0), over = over_record(), lit = !on || (host_time_us() / 500000u) % 2u == 0;
+    if (!g_font_loaded) load_menu_font();
+    fill_box(pic, 320, REC_X0, REC_Y0, REC_X1, REC_Y1, over ? MENU_BAR_SEL : MENU_BG, 220);
+    frame_box(pic, 320, 200, REC_X0, REC_Y0, REC_X1, REC_Y1, on ? REC_RED : MENU_INFO);
+    if (lit) fill_box(pic, 320, REC_X0 + 4, REC_Y0 + 4, REC_X0 + 8, REC_Y1 - 4, on ? REC_RED : 0xA01010u, 255);
+    menu_text_fit(pic, 320, REC_X0 + 12, REC_Y0 + 2, on ? "STOP" : "RECORD", on ? MENU_BRIGHT : MENU_INFO,
+                  REC_X1 - REC_X0 - 14);
+    g_rec_shown_us = host_time_us();
+}
+
+/* the world map, a country lost to a revolt chosen: that it is rebellious (the game shows it as any other
+ * company's), and the days left before it may be reclaimed */
+#define WAIT_X0 60
+#define WAIT_X1 260
+#define WAIT_Y0 189
+#define WAIT_Y1 199
+
+/* whether a country may be briefed: not while its wait after a revolt lasts, and always after it (the game would
+ * want a country of the player's next to it) */
+static int on_attackable(uint32_t addr)
+{
+    int r = M[R.esp + 4u];
+    (void)addr;
+    if (r >= NB_COUNTRIES || !in_revolt(r)) return 0;
+    R.eax = (R.eax & 0xFFFFFF00u) | (revolt_wait(r) == 0);
+    R.esp += 4u; /* the function's ret */
+    return 1;
+}
+
+static void revolt_note(uint32_t *pic)
+{
+    int r = M[g_addrs->map_region], left, x;
+    char text[48];
+    if (in_mission() || r >= NB_COUNTRIES || !in_revolt(r)) return;
+    left = (revolt_wait(r) + 59) / 60; /* minutes */
+    if (!g_font_loaded) load_menu_font();
+    if (left == 0) snprintf(text, sizeof text, "REBELLIOUS");
+    else snprintf(text, sizeof text, "REBELLIOUS: NO RECLAIM FOR %dH %02dM", left / 60, left % 60);
+    x = 160 - text_width_scaled(text, 1) / 2; /* centred */
+    fill_box(pic, 320, WAIT_X0, WAIT_Y0, WAIT_X1, WAIT_Y1, MENU_BG, 235);
+    menu_text_fit(pic, 320, x < WAIT_X0 + 4 ? WAIT_X0 + 4 : x, WAIT_Y0 + 1, text, MENU_BRIGHT, WAIT_X1 - WAIT_X0 - 8);
+}
+
 /* the title is on the screen (bright green in its band at the top): not while the screen changes */
 #define TITLE_Y0 14
 #define TITLE_Y1 32
@@ -3162,6 +3694,7 @@ static int on_menu_title(uint32_t addr)
 {
     uint32_t text = RD32(R.esp + 4u);
     (void)addr;
+    g_on_map = 0;
     g_menu_screen = text == text_at(TEXT_MAIN_MENU(g_addrs->ar))   ? SCREEN_MAIN
                     : text == text_at(TEXT_LOAD_SAVE(g_addrs->ar)) ? SCREEN_LOAD_SAVE
                     : text == text_at(TEXT_TEAM_SELECTION(g_addrs->ar)) ? SCREEN_TEAM
@@ -3232,11 +3765,13 @@ int game_overlay(const uint8_t *index, const uint32_t *palette, uint32_t *rgb, i
         if (config_shown())
             config_grids(pic, 320, h, index, palette);
         else if (g_menu_screen == SCREEN_MAIN && title_shown(pic))
-            main_menu_company(pic);
+            main_menu_company(pic), record_button(pic);
         else if (g_menu_screen == SCREEN_LOAD_SAVE && title_shown(pic))
             load_save_companies(pic);
         else if (g_menu_screen == SCREEN_TEAM && title_shown(pic))
             team_reload_button(pic);
+        else if (g_on_map)
+            revolt_note(pic);
         g_menu_w = w;
         g_menu_off = (w - 320) / 2;
         rt_mouse_window(g_menu_off * 65536 / w, (g_menu_off + 320) * 65536 / w);
@@ -3275,6 +3810,12 @@ int game_overlay(const uint8_t *index, const uint32_t *palette, uint32_t *rgb, i
         company_hats(index, palette, rgb, w);
     }
     draw_drops(rgb, w);
+    draw_rain(rgb, w);
+    if (g_paused && !g_menu) {
+        if (!g_font_loaded) load_menu_font();
+        menu_text_scaled(rgb, w, (VIEW_LEFT + w) / 2 - text_width_scaled("PAUSED", 3) / 2, VIEW_TOP + 14, "PAUSED",
+                         MENU_BRIGHT, 3);
+    }
     if (g_editor && renderer_on()) light_editor(rgb, w);
     if (g_cells && renderer_on()) cell_labels(rgb, w);
     if ((g_debug_info || host_time_us() < g_debug_until) && renderer_on()) {
@@ -3329,7 +3870,7 @@ static struct {
     int32_t best;   /* the least of the route left so far */
     int stuck;
     int retries;    /* the new routes it was given on the way */
-} g_route[4];
+} g_route[NB_ROUTES];
 static int g_types_loaded;
 static volatile int g_routes_on = 1; /* game_set_routes; SYND_ROUTES=off: the game's straight walks only */
 
@@ -3419,12 +3960,20 @@ static double dist(int32_t ax, int32_t ay, int32_t bx, int32_t by)
     return sqrt((double)(bx - ax) * (bx - ax) + (double)(by - ay) * (by - ay));
 }
 
+/* dead or dying: a person shot has its health below 0 from that tick on, its state 0x11 or another only later;
+ * nothing of this program's may set it walking again */
+static int ped_dead(uint32_t ped)
+{
+    return (int16_t)RD16(ped + PED_HEALTH) < 0 || M[ped + PED_STATE] == 0x11u;
+}
+
 static void send_to(int slot, uint32_t ped, int32_t x, int32_t y, int32_t z)
 {
     /* walking again if it stopped: an agent that got to a point of the route (the foot of stairs: such points are
      * walked to exactly) is "there" for the game, which then pays no heed to a new target; set as the game's own
      * move order does (0x415c2d) */
-    if (M[ped + PED_WALK] == 0 && M[ped + PED_STATE] != 0x11u) {
+    if (ped_dead(ped)) return;
+    if (M[ped + PED_WALK] == 0) {
         M[ped + PED_WALK] = 2;
         M[ped + PED_WALK2] = 2;
     }
@@ -3445,7 +3994,7 @@ static void route_order(int slot, uint32_t ped, int32_t tx, int32_t ty, int32_t 
                                  g_route[slot].pt, ROUTE_MAX);
     g_route[slot].best = 0x7FFFFFFF;
     g_route[slot].stuck = 0;
-    if (g_route[slot].n > 0) rt_log("route: agent %d, %d points", slot + 1, g_route[slot].n);
+    if (g_route[slot].n > 0 && slot < 4) rt_log("route: agent %d, %d points", slot + 1, g_route[slot].n);
 }
 
 
@@ -3459,9 +4008,11 @@ static void follow_route(int slot, uint32_t ped)
     const PathPoint *pt = g_route[slot].pt;
     double along, d;
     if (n == 0) return;
-    if (!PED_ON_MAP(ped) || RD16(ped + PED_TARGET) != g_last_target[slot][0] ||
-        RD16(ped + PED_TARGET + 2u) != g_last_target[slot][1]) {
-        g_route[slot].n = 0; /* another order, or gone */
+    /* (an enemy hunting: the game's own orders would walk it straight into what is in the way, so they are
+     * written over while it is steered) */
+    if (!PED_ON_MAP(ped) || ped_dead(ped) || (slot < 4 && (RD16(ped + PED_TARGET) != g_last_target[slot][0] ||
+                                          RD16(ped + PED_TARGET + 2u) != g_last_target[slot][1]))) {
+        g_route[slot].n = 0; /* another order, gone or dead */
         return;
     }
     /* on past the points it is beyond: near them, or (not to be reached) past them along the route */
@@ -3911,11 +4462,117 @@ static void draw_drive_ends(uint32_t *rgb, int w)
     }
 }
 
+/* ---- smart enemies (an option, on at first): the other companies' agents that the game has going after one of the
+ * squad come for it round walls and up stairs.  The game walks them in straight lines, which what is in the way
+ * stops.  Here one whose PED_QUARRY is an agent of the squad, without a clear line to it from HUNT_SIGHT, is steered
+ * along a route to it (as the squad is); once close with a clear line it is left to the game again, which does the
+ * fighting.  The others (on their way somewhere else) go as the game has them. ---- */
+#define PED_QUARRY 0x2cu /* (16 bits, on foot) the thing the game has it going after (numbered as PED_LAST_ENEMY) */
+#define HUNT_SIGHT (6 * 256)
+#define HUNT_EVERY 16 /* ticks between an enemy's new routes (each on its own tick) */
+#define HUNT_STILL 24  /* ticks steered without moving: given up ... */
+#define HUNT_REST 480  /* ... for this long */
+
+static volatile int g_smart_enemies = 1; /* game_set_smart_enemies; SYND_SMART_ENEMIES=on|off */
+
+void game_set_smart_enemies(int on)
+{
+    g_smart_enemies = on != 0;
+}
+
+static int smart_enemies(void)
+{
+    const char *e = getenv("SYND_SMART_ENEMIES");
+    return e != NULL ? strcmp(e, "on") == 0 : g_smart_enemies;
+}
+
+static void hunt_squad(void)
+{
+    static uint32_t tick;
+    static int hunting;
+    static int32_t was_x[64], was_y[64]; /* where each was a tick before */
+    static int still[64];                /* ticks it has been steered without moving */
+    static uint32_t rest[64];            /* not steered again before this tick */
+    static uint8_t had[64][8];           /* its walk (2 bytes) and target (6) as the game had them */
+    int i, k, me = player_index();
+    uint32_t company = g_addrs->companies + (uint32_t)me * g_addrs->company_size;
+    tick++;
+    if (!smart_enemies()) return;
+    if (!g_types_loaded) load_tile_types();
+    for (i = 0; i < 64; i++) {
+        int slot = 4 + i, best_slot = -1;
+        uint32_t ped = g_addrs->peds + (uint32_t)i * PED_SIZE;
+        int32_t x, y, z, tx = 0, ty = 0, tz = 0;
+        double best = 0;
+        if (i / AGENTS_A_COMPANY == me || PED_KIND(ped) != 2 || !PED_ON_MAP(ped) || ped_dead(ped) ||
+            RD16(ped + PED_PERSUADER) != 0) {
+            g_route[slot].n = 0;
+            continue;
+        }
+        x = (int16_t)RD16(ped + PED_X);
+        y = (int16_t)RD16(ped + PED_Y);
+        z = (int16_t)RD16(ped + PED_Z);
+        for (k = 0; k < 4; k++) {
+            uint32_t q = g_addrs->peds + (M[company + COMPANY_SQUAD] + (uint32_t)k) * PED_SIZE;
+            if (!PED_ON_MAP(q) || ped_dead(q) ||
+                RD16(ped + PED_QUARRY) != (uint16_t)(q - g_addrs->peds + 2u))
+                continue;
+            best_slot = k;
+            tx = (int16_t)RD16(q + PED_X);
+            ty = (int16_t)RD16(q + PED_Y);
+            tz = (int16_t)RD16(q + PED_Z);
+            best = dist(x, y, tx, ty);
+        }
+        if (best_slot < 0 || (best < HUNT_SIGHT && z == tz && path_clear(x, y, z, tx, ty))) {
+            /* not after the squad, or in sight: not steered (it stops where the last step was to, a few tiles on at
+             * most) */
+            g_route[slot].n = 0;
+            continue;
+        }
+        /* steered but not moving (not every walk of the game's takes a new target): given back to it as it was,
+         * and left alone for a while */
+        still[i] = g_route[slot].n > 0 && abs(x - was_x[i]) + abs(y - was_y[i]) < 4 ? still[i] + 1 : 0;
+        was_x[i] = x;
+        was_y[i] = y;
+        if (still[i] > HUNT_STILL) {
+            if (M[ped + PED_WALK] == 2 && had[i][0] == 0) { /* (the walk send_to started) */
+                M[ped + PED_WALK] = had[i][0];
+                M[ped + PED_WALK2] = had[i][1];
+            }
+            memcpy(&M[ped + PED_TARGET], &had[i][2], 6);
+            g_route[slot].n = 0;
+            still[i] = 0;
+            rest[i] = tick + HUNT_REST;
+        }
+        if (tick < rest[i]) continue;
+        if ((tick + (uint32_t)i) % HUNT_EVERY == 0) {
+            if (g_route[slot].n == 0) {
+                had[i][0] = M[ped + PED_WALK];
+                had[i][1] = M[ped + PED_WALK2];
+                memcpy(&had[i][2], &M[ped + PED_TARGET], 6);
+            }
+            g_route[slot].retries = ROUTE_RETRIES; /* a new route comes soon enough */
+            route_order(slot, ped, tx, ty, tz);
+            if (g_route[slot].n == 0) {
+                /* a straight walk does it (or there is no way: then no order) */
+                if (z != tz || !path_clear(x, y, z, tx, ty)) continue;
+                send_to(slot, ped, tx, ty, tz);
+            } else {
+                g_last_target[slot][0] = RD16(ped + PED_TARGET);
+                g_last_target[slot][1] = RD16(ped + PED_TARGET + 2u);
+            }
+            if (!hunting) rt_log("smart enemies: agent %d comes for the squad", i);
+            hunting = 1;
+        }
+        follow_route(slot, ped);
+    }
+}
+
 static void watch_move_orders(void)
 {
     uint32_t company = g_addrs->companies + (uint32_t)(int16_t)RD16(g_addrs->player) * g_addrs->company_size;
     int slot;
-    follow_routes(company);
+    if (!g_paused) follow_routes(company);
     g_order_tick++;
     for (slot = 0; slot < 4; slot++) {
         uint32_t ped = g_addrs->peds + (M[company + COMPANY_SQUAD] + (uint32_t)slot) * PED_SIZE;
@@ -3977,8 +4634,47 @@ static uint64_t g_pace_next; /* when the next tick starts */
 static uint64_t g_pace_slot; /* when the last one started (0: not paced) */
 static uint64_t g_pace_period;
 
+/* ---- the clock of the world map: real time ----
+ * On the world map and the screens beside it the game's time of day (frame_wait, called there with MAP_DAY, the
+ * units of a day) gains one unit a call, or MAP_DAY / 96, as fast as the calls come: its hours go by in seconds.
+ * Here it gains no more than real time does (an hour an hour): what is over that is taken back at the next call.
+ * SYND_CLOCK=off: the game's own speed (as in a test's fixed-clock run, unless SYND_CLOCK=on). */
+#define MAP_DAY 0xFC0u
+#define COMPANY_TIME 4u /* in a company: the time of its day */
+
+static void map_clock(uint32_t day)
+{
+    static uint64_t from_us;
+    static uint32_t from, last, company_at;
+    uint32_t company = g_addrs->companies + (uint32_t)(int16_t)RD16(g_addrs->player) * g_addrs->company_size, t, due;
+    uint64_t now;
+    const char *e = getenv("SYND_CLOCK");
+    /* (a test's fixed clock: only when asked for, as each timer reading moves it) */
+    if (day != MAP_DAY || (e != NULL ? strcmp(e, "off") == 0 : rt_fixed_clock)) {
+        company_at = 0;
+        return;
+    }
+    now = host_time_us(); /* (not read before: on a test's virtual clock each reading moves it) */
+    t = RD32(company + COMPANY_TIME);
+    due = from + (uint32_t)((now - from_us) * MAP_DAY / 86400000000ull);
+    /* start counting again: another game or screen, a new day, a jump, or the game itself the slower */
+    if (company_at != company || t < last || t - last > MAP_DAY / 96u || due > t + MAP_DAY / 96u) {
+        from = t;
+        from_us = now;
+    } else if (t > due) {
+        t = due;
+        WR32(company + COMPANY_TIME, t);
+    }
+    last = t;
+    company_at = company;
+}
+
 static int on_frame_wait(uint32_t addr)
 {
+    if (!in_mission()) {
+        revolt_missions();
+        map_clock(RD32(R.esp + 4u));
+    }
     /* the menu open: the mission waits (the frames go on) */
     while (g_menu && !host_should_quit()) {
         host_sleep_us(2000);
@@ -4040,6 +4736,14 @@ static int on_draw_map(uint32_t addr)
     return 1;
 }
 
+static int on_world_tick(uint32_t addr)
+{
+    (void)addr;
+    if (!g_paused || !in_mission()) return 0;
+    R.esp += 4u; /* ret */
+    return 1;
+}
+
 static int on_mission_tick(uint32_t addr)
 {
     int slot = g_centre_slot;
@@ -4049,10 +4753,13 @@ static int on_mission_tick(uint32_t addr)
         /* a new mission: the targets of the last one are not orders */
         memset(g_last_target, 0, sizeof g_last_target);
         g_marker_us = 0;
+        g_paused = 0;
         g_tick_us = host_time_us();
         watch_move_orders();
         g_marker_us = 0;
         memset(g_drops, 0, sizeof g_drops);
+        revolt_toughen();
+        rain_mission_start();
         watch_hits(1);
         render_reset();
         /* its images made before it starts (on the GPU: the HD pack's, read from the disk as they first came into
@@ -4077,6 +4784,7 @@ static int on_mission_tick(uint32_t addr)
         render_tick(g_pace_slot != 0 && g_tick_us - g_pace_slot < 2 * g_pace_period ? g_pace_slot : g_tick_us);
     }
     watch_move_orders();
+    if (!g_paused) hunt_squad();
     watch_hits(0);
     if (g_boost) {
         g_boost = 0;
@@ -4113,6 +4821,7 @@ void additions_install(int game)
     if (g_addrs == NULL) return;
     hook_add(g_addrs->mission_end, on_mission_end);
     hook_add(g_addrs->world_map, on_world_map);
+    hook_add(g_addrs->attackable, on_attackable);
     hook_add(g_addrs->save_game, on_save_game);
     hook_add(g_addrs->cheat_check, on_cheat_check);
     {
@@ -4129,6 +4838,10 @@ void additions_install(int game)
         render_set_addrs(&ra);
     }
     hook_add(g_addrs->mission_tick, on_mission_tick);
+    hook_add(g_addrs->world_tick, on_world_tick);
+    g_paused = 0;
+    memcpy(g_key, k_key_defaults, sizeof g_key);
+    keys_file(0);
     hook_add(g_addrs->drive_car, on_drive_car);
     hook_add(g_addrs->menu_title, on_menu_title);
     hook_add(g_addrs->load_game, on_load_game);

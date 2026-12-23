@@ -24,8 +24,23 @@ further down.
 - **HD textures**: an optional pack of 4x tiles and sprites with normal maps, seamless ground materials, rippling
   water, grass, rubble and worn pavement.
 - **Fire and smoke** drawn by the GPU: flickering flames, rising smoke, sparks, flamer fire, glowing explosions.
+- **Revolts**: winning back a country that rebels is not the same mission again but one to eliminate every enemy
+  agent, harder the more countries you hold and the further your research is, with a briefing about the rebellion
+  (the English game; the other languages keep the level's own). Note: taxing a country too high has a penalty: once
+  it rebels you lose it (the map shows it in its old owner's colour) and cannot reclaim it for two days, by your
+  PC's clock (the map counts the hours and minutes left).
+- **A real-time clock on the world map**: an hour on its date takes a real hour, so taxes, research and unrest,
+  which come by the day, all but stand still (`SYND_CLOCK=off` for the game's speed).
+- **Rain**: one mission in five starts in the rain, with fine drops, splashes and its sound (`SYND_RAIN=on` or
+  `off` to force it).
 - **Squad routes**: move orders find a path round walls, over stairs and bridges (A*), and the squad's cars drive
   over the roads in their lanes to where you click, stopping for traffic.
+- **Smart enemies** (on at first; to switch it off: the Escape menu in a mission, or the window menu): enemy agents that
+  are hunting your squad come for it round walls and up stairs instead of walking into them; the rest keep their usual
+  paths.
+- **Tactical pause**: Space in a mission stops the world. Look around, choose agents and give orders; press it
+  again and they are carried out. Other keys for it, for seeing inside (B) and
+  for scrolling (W, A, S, D): Escape menu, KEYS, choose one, Enter, then the key. The arrows always scroll.
 - **Hold B to see inside buildings**; green markers where the agents go and the tile each will stop on; 1-4 (twice to centre the view);
   double click for the speed drug; blood sprays; agents' hats in their company's colour.
 - **A better scanner**: more of the city, and with a scanner item the doors, criminals and armed people.

@@ -478,6 +478,55 @@ def route_walkway(ctx):
 
 
 @test()
+def tactical_pause(ctx):
+    """Space in a mission stops the world: the people stand still while the squad is given an order, which is carried
+    out once Space is pressed again. The keys are changed in the Escape menu (KEYS) and kept: pause here to O, and see
+    inside to the B it had, scroll up to what pause had (they change places)"""
+    import struct
+
+    def at(x, y):   # a point of the 854 x 480 picture
+        return '%d;%d' % (x * 65536 // 854, y * 65536 // 480)
+    brief = SKIP_INTRO + ['10000:move@29500;28800', '11000:click@29500;28800', '13000:click@40448;12288',
+                          '14500:click@8500;58500', '17500:click@8500;58700', '20500:click@8500;58700']
+
+    def order(t):   # the whole squad to the walkway (as route_walkway's)
+        return ['%d:a:down' % t, '%d:a:up' % (t + 600), '%d:click@%s' % (t + 1000, at(63, 135)),
+                '%d:move@%s' % (t + 1500, at(250, 228)), '%d:click@%s' % (t + 2000, at(250, 228))]
+
+    def run(name, keys, dumps):
+        files = [os.path.join(ctx.dir, '%s_%d.bin' % (name, ms)) for ms in dumps]
+        extra = ['--cheats', 'MINIGUN SQUAD:TO THE TOP', '--wide', '854']
+        for ms, f in zip(dumps, files):
+            extra += ['--mem-dump', '%d:%s' % (ms, f)]
+        ctx.run(name, dumps[-1] // 1000 + 1, start=SYN, extra=extra, inputs=brief + keys)
+        out = []
+        for f in files:
+            check(os.path.exists(f), 'no memory dump')
+            mem = open(f, 'rb').read()
+            out.append([struct.unpack_from('<hhhxxxxxxxxxxh', mem, 0x478110 - 0x400000 + k * 0x5c + 4)
+                        for k in range(64)])   # x, y, z, health
+        return out
+
+    def squad_there(peds):
+        return all(p[2] == 896 and 72 <= p[0] >> 8 <= 74 and 34 <= p[1] >> 8 <= 36 for p in peds[:4])
+
+    a, b, c = run('space', ['26000:39'] + order(26500) + ['46000:39'], [27000, 45000, 94000])
+    check(a == b, 'people moved while paused')
+    check(squad_there(c), 'the squad did not carry out the order after the pause: %s' % (c[:4],))
+
+    # Escape, up twice to KEYS, Enter; PAUSE: Enter, O.  Down twice to SCROLL UP: Enter, O: pause gets W.  Enter,
+    # up twice to PAUSE, Enter, O: back again.  Escape to the menu, Escape to the mission; O pauses
+    keys = ['26000:esc', '26300:e048', '26600:e048', '26900:1c', '27200:1c', '27500:18', '27800:e050', '28000:e050',
+            '28200:1c', '28400:18', '28550:e048', '28700:e048', '28850:1c', '29000:18', '29150:esc', '29300:esc', '29800:18'] + order(30300)
+    a, b = run('rebound', keys, [31000, 48000])
+    check(a == b, 'people moved while paused with the key changed to O')
+    kept = [open(os.path.join(d, 'keys.txt')).read().split()
+            for d, _, files in os.walk(ctx.user) if 'keys.txt' in files]
+    # pause: O, then W (swapped with scroll up), then O again as scroll up gave it back
+    check(kept == [['18', '30', '11', '1f', '1e', '20']], 'the keys were not kept: %s' % kept)
+
+
+@test()
 def reload_all(ctx):
     """RELOAD ALL on the team selection (above the weapons): a save with agent 1's pistol at 3 rounds and agent 2
     given weapon 4 (2 a round, 11 full) at 1 round, loaded; the click fills both, the funds paying the rounds (20)"""
@@ -523,7 +572,7 @@ def mission_menu(ctx):
     """Escape in a mission opens its menu and the mission waits (nothing moves under it); Abort mission (down to
     the last item, Enter) ends the mission as Escape did: the debriefing"""
     r = ctx.run('menu', 36, start=SYN, every=500, inputs=TO_MISSION + [
-        '27000:click@36000;40455', '27500:esc', '30000:e050', '30200:e050', '30400:e050', '30600:e050', '31000:enter'])
+        '27000:click@36000;40455', '27500:esc', '30000:e050', '30200:e050', '30400:e050', '30600:e050', '30800:e050', '30900:e050', '31200:enter'])
     a, b = r.at(28000), r.at(29500)
     same = sum(1 for p, q in zip(a.pix, b.pix) if p == q) / len(a.pix)
     check(same > 0.995, 'the mission did not wait under its menu: %s %s' % (name(a), name(b)))

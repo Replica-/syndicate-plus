@@ -70,6 +70,8 @@ void game_mouse_filter(int *x, int *y);
 int game_canvas_width(int w, int h);
 /* the game opened the file `path` (its DOS path) to read it (game thread) */
 void game_file_opened(const char *path);
+/* `host` (cap bytes), a file about to be read: replaced by another to read in its place */
+void game_file_override(char *host, size_t cap);
 /* the mouse wheel (game thread) */
 void game_wheel(int notches);
 /* the game layer may keep a change of the mouse buttons from the game (a menu of its own is open): 1 when kept */
@@ -162,6 +164,7 @@ void pic_eoi(int master);
 void audio_port_out(uint16_t port, uint8_t v);
 uint8_t audio_port_in(uint16_t port);
 void audio_poll(void);
+void audio_rain(void);    /* it rains: its sound mixed in while this is called (every frame; it fades out after) */
 void audio_init(void);
 int audio_irq(void);      /* the IRQ line of the Sound Blaster */
 int audio_irq_take(void); /* 1 once per interrupt the card raised */

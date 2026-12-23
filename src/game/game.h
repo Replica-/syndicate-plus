@@ -33,6 +33,8 @@ void game_set_player_colour(uint32_t rgb);
 /* the squad's move orders walked as routes over the map's floors when the game's straight walk cannot do them
  * (on by default) */
 void game_set_routes(int on);
+/* the other companies' agents that are hunting the squad come for it round walls and up stairs (on at first) */
+void game_set_smart_enemies(int on);
 /* the choice of Syndicate or American Revolt, before either starts (when the game was started without `start` and
  * both are there): the screen until it is made, `revolt` the one offered first; 1 American Revolt, 0 Syndicate, -1
  * the program is quitting */
